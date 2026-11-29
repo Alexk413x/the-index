@@ -133,15 +133,31 @@ export async function refreshHostAfterClear($: EngineInterface): Promise<void> {
   await refreshHost($)
 }
 
+const SHELL_OPEN = '(New-Object -ComObject Shell.Application).Open($env:THE_INDEX_OPEN)'
+const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-Command', SHELL_OPEN] as const
+
+async function inWsl($: EngineInterface): Promise<boolean> {
+  return Boolean(await $.env.get('WSL_DISTRO_NAME'))
+}
+
 // Windows: the shell's Open brings the window to the front (explorer.exe opens it behind the
 // focused app). The target travels in an environment variable, never inside the -Command
 // script, so quotes in a path or URL can't end the string and run code.
+// WSL: a default distro has neither `open` nor xdg-open, so the Windows shell opens the target.
+// WSLENV names the variable, or interop does not pass it to powershell.exe.
 async function shellOpen($: EngineInterface, target: string): Promise<void> {
   const isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  const openers: [readonly string[], Record<string, string>?][] = isWindows
-    ? [[['powershell', '-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Shell.Application).Open($env:THE_INDEX_OPEN)'], { THE_INDEX_OPEN: target }]]
-    : // macOS has `open`; Linux has xdg-open, and its `open` (openvt) exits non-zero, so each is tried in turn.
-      [[['open', target]], [['xdg-open', target]]]
+  const openers: [readonly string[], Record<string, string>?][] = []
+  if (isWindows) {
+    openers.push([['powershell', ...POWERSHELL_ARGS], { THE_INDEX_OPEN: target }])
+  } else {
+    if (await inWsl($)) {
+      const passed = [await $.env.get('WSLENV'), 'THE_INDEX_OPEN'].filter(Boolean).join(':')
+      openers.push([['powershell.exe', ...POWERSHELL_ARGS], { THE_INDEX_OPEN: target, WSLENV: passed }])
+    }
+    // macOS has `open`; Linux has xdg-open, and its `open` (openvt) exits non-zero, so each is tried in turn.
+    openers.push([['open', target]], [['xdg-open', target]])
+  }
   for (const [argv, env] of openers) {
     try {
       const r = await $.process.run(argv, env ? { timeoutMs: 10_000, env } : { timeoutMs: 10_000 })
@@ -151,6 +167,16 @@ async function shellOpen($: EngineInterface, target: string): Promise<void> {
     }
   }
   $.ui.toast(`Could not open ${target}`)
+}
+
+async function windowsPath($: EngineInterface, dir: string): Promise<string> {
+  try {
+    const r = await $.process.run(['wslpath', '-w', dir], { timeoutMs: 5_000 })
+    const converted = r.exitCode === 0 ? (r.stdout ?? '').trim() : ''
+    return converted || dir
+  } catch {
+    return dir
+  }
 }
 
 // The mod API has no delete call, so the platform's own command removes the folder. The path
@@ -181,7 +207,8 @@ export async function openUrl($: EngineInterface, href: string): Promise<void> {
 export async function openFolder($: EngineInterface, path?: string): Promise<void> {
   const dir = path ?? (await $.session.cwd())
   const isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  await shellOpen($, isWindows ? dir.replace(/\//g, '\\') : dir)
+  if (isWindows) return shellOpen($, dir.replace(/\//g, '\\'))
+  await shellOpen($, (await inWsl($)) ? await windowsPath($, dir) : dir)
 }
 
 async function loadAgentColors($: EngineInterface): Promise<void> {

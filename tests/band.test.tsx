@@ -742,6 +742,37 @@ test('a hovered chip draws inverse and a pinned chip draws underlined', async ($
   await band.unmount()
 })
 
+test('under WSL the folder opens through the Windows shell, with its Windows path named in WSLENV', async ($, on) => {
+  engine(on)
+  const runs: string[] = []
+  const envs: unknown[] = []
+  let interop = true
+  await startSession($, on, {
+    cwd: '/mnt/c/work/app',
+    env: { HOME: '/home/me', WSL_DISTRO_NAME: 'Ubuntu', WSLENV: 'WT_SESSION' },
+    run: (argv, env) => {
+      if (argv[0] === 'wslpath') return { exitCode: 0, stdout: 'C:\\work\\app\n' }
+      if (argv[0] === 'powershell.exe') {
+        runs.push(argv[0])
+        envs.push(env)
+        return { exitCode: interop ? 0 : 1 }
+      }
+      if (argv[0] === 'open' || argv[0] === 'xdg-open') runs.push(argv.join(' '))
+      return { exitCode: argv[0] === 'xdg-open' ? 0 : 1 }
+    },
+  })
+  const band = await $.ui.mount({ plugin: 'the-index', surface: 'terminal', component: 'AbovePrompt', props: props() })
+  await band.post({ press: true }, { in: 'project-chip' })
+  expect(runs).toEqual(['powershell.exe'])
+  expect(envs).toEqual([{ THE_INDEX_OPEN: 'C:\\work\\app', WSLENV: 'WT_SESSION:THE_INDEX_OPEN' }])
+  interop = false
+  runs.length = 0
+  await band.post({ press: true }, { in: 'project-chip' })
+  expect(runs).toEqual(['powershell.exe', 'open C:\\work\\app', 'xdg-open C:\\work\\app'])
+  expect(toasts.join('')).not.toContain('Could not open')
+  await band.unmount()
+})
+
 test('off Windows the folder opens with open, then xdg-open, and a failure says so', async ($, on) => {
   engine(on)
   const runs: string[] = []
