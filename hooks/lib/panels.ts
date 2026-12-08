@@ -10,6 +10,7 @@ import type {
   IndexPanel,
   IndexMergedPr,
   IndexPullRequest,
+  IndexTaskList,
   IndexTurn,
   IndexTurnRecord,
   IndexTurnWeek,
@@ -25,6 +26,7 @@ import { rowKit } from './panels/kit'
 import { meterLines } from './panels/meters'
 import { pickerLines } from './panels/pickers'
 import { sessionLines } from './panels/session'
+import { taskLines } from './panels/tasks'
 import { worktreeLines } from './panels/worktrees'
 
 // Re-exported so importers keep one entry point.
@@ -39,6 +41,7 @@ export {
   MESSAGES_PICK,
   MIDDLE_WIDTH,
   ROW_GAP,
+  TASKS_PICK,
   TITLE_WIDTH,
   USAGE_DAYS,
 } from './panels/constants'
@@ -61,6 +64,7 @@ export type RowItem = {
 export type DetailPart = { text: string; color: string }
 
 export const PANELS: readonly IndexPanel[] = [
+  'tasks',
   'harness',
   'effort',
   'model',
@@ -134,6 +138,7 @@ export type PanelView = {
   ultracode: boolean
   contextTokens: number | null
   host: IndexHost | null
+  tasks?: IndexTaskList | null
   agentColor?: string
   startedAt: number | null
   attached: number
@@ -186,6 +191,7 @@ export function worktreePaths(view: Pick<PanelView, 'worktrees' | 'deviceRepos'>
 
 export function panelLines(panel: IndexPanel, view: PanelView): RowItem[][] {
   const kit = rowKit(view)
+  if (panel === 'tasks') return taskLines(view, kit)
   if (panel === 'worktrees') return worktreeLines(view, kit)
   if (panel === 'base' || panel === 'branch') return gitLines(panel, view, kit)
   if (panel === 'context' || panel === 'calls' || panel === 'callLines' || panel === 'totals' || panel === 'totalLines' || panel === 'usage') {

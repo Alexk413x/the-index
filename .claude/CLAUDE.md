@@ -24,6 +24,8 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     polls that keep them current.
   - `hooks/host.ts` — session and IDE info, agent colours, agent tabs, sentinel-swarm,
     and opening URLs and folders.
+  - `hooks/tasks.ts` — reads the session's task list folder (`<config>/tasks/<list id>`)
+    into the `tasks` atom, and opens the Task List.
 - `hooks/lib/` — pure modules with no `$`:
   - `format.ts` — config, formatters, and `buildLines`, which builds the band.
   - `panels.ts` — the rows above the band (`panelLines`), their order, and which model
@@ -35,9 +37,11 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     - `meters.ts` — the context, call and total cards, and usage rows.
     - `pickers.ts` — the harness, effort and model rows.
     - `session.ts` — the session row.
+    - `tasks.ts` — the tasks row.
     - `worktrees.ts` — the worktrees row.
   - `git.ts` — git output parsers and the shared rate-limit file's format.
   - `agents.ts` — agent file frontmatter and the theme key of an agent colour.
+  - `tasks.ts` — a task file's parser, the task count summary, and the active task's line.
   - `charts.ts` — braille line charts and block bar charts as row items.
   - `ledger.ts` — a day's usage entry, its split by agent, model and effort, and the usage summary.
   - `share.ts` — the per-session usage files' format, their split by month, a passed month's totals, and

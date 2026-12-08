@@ -28,7 +28,7 @@ export async function readJson($: EngineInterface, path: string): Promise<unknow
   }
 }
 
-async function listNames($: EngineInterface, dir: string): Promise<string[]> {
+export async function listNames($: EngineInterface, dir: string): Promise<string[]> {
   try {
     return (await $.fs.list(dir)).map(entry => entry.name)
   } catch {

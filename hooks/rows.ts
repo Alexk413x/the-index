@@ -3,11 +3,12 @@ import type { EngineInterface, Timer, TurnStepInput, TurnStepResult, UiMessageAr
 
 import type { IndexEffort, IndexPanel } from '../types'
 import { MAIN, MODEL_FAMILIES, learnModels, modelLabel } from './lib/format'
-import { CONTEXT_PICK, COPY_PICK, DETAIL_PICK, EFFORTS, FOLDER_PICK, MESSAGES_PICK, PANELS, knownModels, savedEffortFor, sessionCopyText, worktreePaths } from './lib/panels'
+import { CONTEXT_PICK, COPY_PICK, DETAIL_PICK, EFFORTS, FOLDER_PICK, MESSAGES_PICK, PANELS, TASKS_PICK, knownModels, savedEffortFor, sessionCopyText, worktreePaths } from './lib/panels'
 import { isRecord, samePath } from './lib/git'
 import { openFolder, openHarness, openMessages, openSwarm, openUrl, refreshSessionRow } from './host'
 import { refreshDevice, refreshWorktreesSoon } from './repo'
 import { showDetailTab, toggleDetail } from './pane'
+import { openTaskList } from './tasks'
 
 // The validator reads an atom only in the file that declares it, so each file declares the atoms it uses.
 const agents = atom({ plugin: 'the-index', key: 'agents' } as const, {})
@@ -22,6 +23,7 @@ const ultracode = atom({ plugin: 'the-index', key: 'ultracode' } as const, false
 const contextSeries = atom({ plugin: 'the-index', key: 'contextSeries' } as const, null)
 const worktrees = atom({ plugin: 'the-index', key: 'worktrees' } as const, [])
 const deviceRepos = atom({ plugin: 'the-index', key: 'deviceRepos' } as const, [])
+const tasks = atom({ plugin: 'the-index', key: 'tasks' } as const, null)
 
 const ULTRACODE = /\bultracode\b/i
 
@@ -276,6 +278,9 @@ export async function onBandMessage($: EngineInterface, e: UiMessageArgument): P
     }
   } else if (panel === 'session' && data['pick'] === MESSAGES_PICK && e.element === `${panel}-row`) {
     await openMessages($)
+  } else if (panel === 'tasks' && data['pick'] === TASKS_PICK && e.element === `${panel}-row`) {
+    const list = await read($, tasks)
+    if (list) openTaskList($, list.listId)
   } else if (typeof data['pick'] === 'string' && e.element === `${panel}-row`) {
     await applyPick($, panel, typeof data['target'] === 'string' ? data['target'] : MAIN, data['pick'])
   }

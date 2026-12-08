@@ -1,0 +1,143 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import type { IndexTask } from '../types'
+import { EMPTY_TOTALS, buildLines, readConfig, type Snapshot } from '../hooks/lib/format'
+import { MIDDLE_WIDTH, TASKS_PICK, panelLines, sectionWidth, type PanelView } from '../hooks/lib/panels'
+import { parseTask, summarizeTasks, taskLine } from '../hooks/lib/tasks'
+
+const SAMPLE =
+  '{"id":"1","subject":"probe A","description":"...","activeForm":"Probing A","status":"in_progress","blocks":[],"blockedBy":["2"],"owner":"probe-agent"}'
+
+function task(id: string, status: IndexTask['status'], over: Partial<IndexTask> = {}): IndexTask {
+  return { id, subject: `task ${id}`, activeForm: null, status, owner: null, blockedBy: [], ...over }
+}
+
+function snapshot(over: Partial<Snapshot> = {}): Snapshot {
+  return {
+    now: 1_800_000_000_000,
+    agents: {},
+    turn: null,
+    totals: EMPTY_TOTALS,
+    usage: null,
+    git: null,
+    host: null,
+    clients: 0,
+    agentEfforts: {},
+    agentModels: {},
+    ...over,
+  }
+}
+
+function view(active: IndexTask | null): PanelView {
+  const summary = { ...summarizeTasks(active ? [active] : []), active }
+  return { cfg: readConfig({}), tasks: { listId: 'list', summary } } as PanelView
+}
+
+describe('parseTask', () => {
+  test('returns null for malformed JSON, a missing subject or id, and an unknown status', () => {
+    expect(parseTask('{')).toBeNull()
+    expect(parseTask('')).toBeNull()
+    expect(parseTask('{"id":"1","status":"pending"}')).toBeNull()
+    expect(parseTask('{"subject":"a","status":"pending"}')).toBeNull()
+    expect(parseTask('{"id":"1","subject":"a","status":"deleted"}')).toBeNull()
+    expect(parseTask('[]')).toBeNull()
+  })
+
+  test('parses a task file with its owner and activeForm', () => {
+    expect(parseTask(SAMPLE)).toEqual({
+      id: '1',
+      subject: 'probe A',
+      activeForm: 'Probing A',
+      status: 'in_progress',
+      owner: 'probe-agent',
+      blockedBy: ['2'],
+    })
+  })
+
+  test('leaves the optional fields null', () => {
+    expect(parseTask('{"id":"3","subject":"c","status":"pending"}')).toEqual({
+      id: '3',
+      subject: 'c',
+      activeForm: null,
+      status: 'pending',
+      owner: null,
+      blockedBy: [],
+    })
+  })
+})
+
+describe('summarizeTasks', () => {
+  test('counts by status and picks the lowest numeric id in progress', () => {
+    const summary = summarizeTasks([
+      task('10', 'in_progress'),
+      task('3', 'pending'),
+      task('1', 'completed'),
+      task('4', 'pending'),
+      task('2', 'in_progress'),
+    ])
+    expect(summary.open).toBe(2)
+    expect(summary.inProgress).toBe(2)
+    expect(summary.done).toBe(1)
+    expect(summary.total).toBe(5)
+    expect(summary.active?.id).toBe('2')
+  })
+
+  test('has no active task when nothing is in progress', () => {
+    expect(summarizeTasks([task('1', 'pending')]).active).toBeNull()
+    expect(summarizeTasks([])).toEqual({ open: 0, inProgress: 0, active: null, done: 0, total: 0 })
+  })
+})
+
+describe('taskLine', () => {
+  test('prefers activeForm, then the subject, then a fixed text', () => {
+    expect(taskLine(task('1', 'in_progress', { activeForm: 'Probing A' }))).toBe('Probing A')
+    expect(taskLine(task('1', 'in_progress'))).toBe('task 1')
+    expect(taskLine(null)).toBe('no task in progress')
+  })
+})
+
+describe('the tasks row', () => {
+  test('cuts a long line to the middle width with a final ellipsis and ends with the open button', () => {
+    const rows = panelLines('tasks', view(task('1', 'in_progress', { activeForm: 'x'.repeat(200) })))
+    expect(rows).toHaveLength(1)
+    const [, ...rest] = rows[0] ?? []
+    const button = rest[rest.length - 1]
+    const middle = rest.slice(0, -1)
+    expect(sectionWidth(middle)).toBe(MIDDLE_WIDTH)
+    expect(middle[0]?.text).toHaveLength(MIDDLE_WIDTH)
+    expect(middle[0]?.text.endsWith('…')).toBe(true)
+    expect(button?.text).toBe('Open Task List')
+    expect(button?.pick).toBe(TASKS_PICK)
+  })
+
+  test('keeps a short line whole', () => {
+    const rows = panelLines('tasks', view(task('1', 'in_progress', { activeForm: 'Probing A' })))
+    expect(rows[0]?.[1]?.text).toBe('Probing A')
+  })
+
+  test('draws no row without a list', () => {
+    expect(panelLines('tasks', { cfg: readConfig({}), tasks: null } as PanelView)).toEqual([])
+  })
+})
+
+describe('the band count', () => {
+  const list = (tasks: IndexTask[]) => ({ listId: 'list', summary: summarizeTasks(tasks) })
+  const hasTasks = (snap: Snapshot) => buildLines(snap, readConfig({})).some(line => line.some(part => part.some(s => s.menu === 'tasks')))
+
+  test('shows nothing without a list or without open tasks', () => {
+    expect(hasTasks(snapshot())).toBe(false)
+    expect(hasTasks(snapshot({ tasks: null }))).toBe(false)
+    expect(hasTasks(snapshot({ tasks: list([task('1', 'completed')]) }))).toBe(false)
+  })
+
+  test('leads line 1 with the open and in-progress count', () => {
+    const cfg = readConfig({})
+    const snap = snapshot({ tasks: list([task('1', 'in_progress'), task('2', 'pending'), task('3', 'pending')]) })
+    const first = buildLines(snap, cfg)[0]?.[0] ?? []
+    expect(first.map(s => s.text).join('')).toBe('☰ 3')
+    expect(first.every(s => s.menu === 'tasks')).toBe(true)
+    expect(first[2]?.color).toBe(cfg.colors.good)
+    const idle = buildLines(snapshot({ tasks: list([task('1', 'pending')]) }), cfg)[0]?.[0] ?? []
+    expect(idle[2]?.color).toBe(cfg.colors.branch)
+  })
+})

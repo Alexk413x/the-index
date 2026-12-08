@@ -103,6 +103,7 @@ export type IndexHost = {
 }
 
 export type IndexPanel =
+  | 'tasks'
   | 'harness'
   | 'effort'
   | 'model'
@@ -116,6 +117,19 @@ export type IndexPanel =
   | 'branch'
   | 'base'
   | 'worktrees'
+
+export type IndexTask = {
+  id: string
+  subject: string
+  activeForm: string | null
+  status: 'pending' | 'in_progress' | 'completed'
+  owner: string | null
+  blockedBy: string[]
+}
+
+export type IndexTaskSummary = { open: number; inProgress: number; active: IndexTask | null; done: number; total: number }
+
+export type IndexTaskList = { listId: string; summary: IndexTaskSummary }
 
 export type IndexHarness = { name: string; label: string }
 
@@ -333,6 +347,7 @@ declare module 'claude-code' {
       worktrees: readonly IndexWorktree[]
       deviceRepos: readonly IndexDeviceRepo[]
       swarm: IndexSwarm | null
+      tasks: IndexTaskList | null
       usageSummary: IndexUsageSummary | null
       accountUsage: IndexAccountUsage | null
       usageLogs: readonly IndexUsageLogMonth[]

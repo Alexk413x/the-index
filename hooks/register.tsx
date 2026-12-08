@@ -8,6 +8,7 @@ import { renderBand } from './band'
 import { attachClient, detachClient, loadHarnesses, notePromptTitle, refreshHost, refreshHostAfterClear, refreshLinkUntilLinked, refreshSwarm } from './host'
 import { countPrompt, detailClosed, onPaneMessage, renderDetail } from './pane'
 import { forgetPrs, pollRepo, refreshDevice, refreshGit, refreshGitSoon, refreshWorktrees, refreshWorktreesSoon, resolveGitDirs, stampRepo } from './repo'
+import { refreshTasks } from './tasks'
 import { chooseStep, clearUltracode, followModel, onBandMessage, placeSlot, setMainEffort, setPinned, settleStep, syncUltracode } from './rows'
 import {
   countCompaction,
@@ -27,6 +28,7 @@ import {
 } from './usage'
 
 const GIT_STAT_EVERY_MS = 10_000
+const TASKS_EVERY_MS = 5_000
 const GIT_LOCAL_EVERY_MS = 60_000
 const GIT_FULL_EVERY_MS = 300_000
 const HOST_MIN_GAP_MS = 300_000
@@ -57,6 +59,7 @@ export const register: Register = (on, options) => {
       refreshCompactThreshold($),
       $.session.usage().then(u => recordUsage($, u, false)),
       refreshSwarm($),
+      refreshTasks($),
     ])
     hostAt = await $.clock.now()
     await stampRepo($)
@@ -66,6 +69,9 @@ export const register: Register = (on, options) => {
     scheduleTick($, cfg)
     $.clock.every(GIT_STAT_EVERY_MS, () => {
       pollRepo($)
+    })
+    $.clock.every(TASKS_EVERY_MS, () => {
+      void refreshTasks($)
     })
     // Edits made outside the session (an IDE, another terminal) touch no file in .git.
     $.clock.every(GIT_LOCAL_EVERY_MS, () => {
@@ -205,6 +211,7 @@ export const register: Register = (on, options) => {
       const path: unknown = e.file_path
       await recordEdit($, r.result, e.agentId === undefined, typeof path === 'string' ? path : undefined)
     }
+    if ((e.tool === 'TaskCreate' || e.tool === 'TaskUpdate') && !r.isError) void refreshTasks($)
     if (e.tool === 'Bash' && typeof e.command === 'string' && PR_COMMAND.test(e.command)) forgetPrs()
     if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'Bash') refreshGitSoon($)
     return r

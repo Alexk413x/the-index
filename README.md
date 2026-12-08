@@ -33,6 +33,9 @@ claude plugin install the-index@alexk413x
   tokens, cache hits, speed and dollars, so expensive turns stand out.
 - **Git state.** See what your next commit and your next PR hold, so you don't need to
   run `git status` or open GitHub.
+- **Tasks.** When the session's task list has open or in-progress tasks, line 1 starts
+  with **☰** and their count, green while a task is in progress. Hover it to open a row
+  with the active task's line and an **Open Task List** button. Click it to pin the row.
 - **Worktrees.** When the session's repo has extra git worktrees, such as the ones
   Claude Code's agents create, the band shows ⑂ and their count after the folder name.
   A folder that isn't a repo shows none. Hover it to list each worktree with its branch
@@ -101,6 +104,8 @@ collects no telemetry.
     band starts and when you hover or click the session name;
   - the session repo's worktree list (`.git/worktrees`), for the ⑂ count;
   - IDE lock files (`~/.claude/ide`), for the connected IDE;
+  - the task lists (`~/.claude/tasks`), for the session's task count, every 5 seconds and
+    after each task change;
   - agent files in `~/.claude/agents` and `.claude/agents`, for agent colours;
   - your Claude Code settings, for the saved model and effort.
 - **Writes:**

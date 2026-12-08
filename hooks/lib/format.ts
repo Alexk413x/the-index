@@ -9,6 +9,7 @@ import type {
   IndexPanel,
   IndexRateLimit,
   IndexSwarm,
+  IndexTaskSummary,
   IndexTotals,
   IndexUsage,
 } from '../../types'
@@ -56,6 +57,7 @@ const SYM_REMOTE_ON = '●'
 const SYM_REMOTE_OFF = '○'
 const SYM_AGENT = '⤷'
 const SYM_SWARM = '⌬'
+const SYM_TASKS = '☰'
 
 const SEGMENTS = [
   'remote',
@@ -331,6 +333,7 @@ export type Snapshot = {
   agentModels: Readonly<Record<string, string>>
   worktrees?: number
   swarm?: IndexSwarm | null
+  tasks?: { listId: string; summary: IndexTaskSummary } | null
 }
 
 export type ViewedAgent = {
@@ -358,6 +361,11 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
 
   const line1: Part[] = []
   const host = snap.host
+
+  const pending = snap.tasks ? snap.tasks.summary.open + snap.tasks.summary.inProgress : 0
+  if (snap.tasks && pending > 0) {
+    line1.push(withMenu([icon(SYM_TASKS), sp, seg(String(pending), snap.tasks.summary.inProgress > 0 ? c.good : c.branch)], 'tasks'))
+  }
 
   const name: Seg[] = []
   if (cfg.show.remote && host?.bridged) {
