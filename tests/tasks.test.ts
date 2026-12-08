@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import type { IndexTask, IndexTaskList } from '../types'
 import { EMPTY_TOTALS, buildLines, readConfig, type Snapshot } from '../hooks/lib/format'
-import { MIDDLE_WIDTH, TASKS_PICK, panelLines, sectionWidth, type PanelView } from '../hooks/lib/panels'
+import { MIDDLE_WIDTH, ROW_GAP, TASKS_PICK, panelLines, sectionWidth, type PanelView } from '../hooks/lib/panels'
 import { parseTask, summarizeTasks, taskLine } from '../hooks/lib/tasks'
 
 const SAMPLE =
@@ -104,15 +104,16 @@ describe('the tasks row', () => {
     const button = rest[rest.length - 1]
     const middle = rest.slice(0, -1)
     expect(sectionWidth(middle)).toBe(MIDDLE_WIDTH)
-    expect(middle[0]?.text).toHaveLength(MIDDLE_WIDTH)
-    expect(middle[0]?.text.endsWith('…')).toBe(true)
+    expect(middle[0]?.text).toBe('1')
+    expect(middle[1]?.text).toHaveLength(MIDDLE_WIDTH - 1 - ROW_GAP)
+    expect(middle[1]?.text.endsWith('…')).toBe(true)
     expect(button?.text).toBe('Open Task List')
     expect(button?.pick).toBe(TASKS_PICK)
   })
 
   test('keeps a short line whole', () => {
     const rows = panelLines('session', view(task('1', 'in_progress', { activeForm: 'Probing A' })))
-    expect(rows[0]?.[1]?.text).toBe('Probing A')
+    expect(rows[0]?.slice(1, 3).map(item => item.text)).toEqual(['1', 'Probing A'])
   })
 
   test('draws no row without a list', () => {
