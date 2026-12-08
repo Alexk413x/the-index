@@ -184,3 +184,43 @@ test('once an hour the pane deletes only all-completed lists older than 30 days'
   expect(state.runs.filter(argv => argv[0] === 'rm')).toEqual([['rm', '-rf', '--', `${CONFIG}/tasks/old-done`]])
   expect(state.writes).toEqual([])
 })
+
+test('swarm lists sit under one run heading after the normal lists, and search finds a role', async ($, on) => {
+  const state = harness(on)
+  seed(state)
+  const status = {
+    running: true,
+    repo: '/work/app',
+    tasks: { open: 2, done: 0 },
+    agents: [
+      { session_id: 'sw-coder', name: 'coder-a', role: 'coder', run_id: 3, ended: false },
+      { session_id: 'sw-lead', name: 'lead-x', role: 'lead', run_id: 3, ended: false },
+    ],
+  }
+  on('tool.list', () => ({ value: [{ name: 'mcp__sentinel-swarm__swarm_status' }] }) as never)
+  on('tool.call', () => ({ result: JSON.stringify(status) }) as never)
+  state.files.set(`${CONFIG}/tasks/sw-coder/1.json`, json({ id: '1', subject: 'Write parser', status: 'in_progress' }))
+  state.files.set(`${CONFIG}/tasks/sw-lead/1.json`, json({ id: '1', subject: 'Review parser', status: 'pending' }))
+  await openFromBand($)
+  const pane = await $.ui.mount({ plugin: 'the-index', surface: 'terminal', component: 'Pane', requestId: 'the-index-tasks', props: PANE })
+
+  const drawn = await lines(pane)
+  const heading = drawn.indexOf('⌬ Swarm run 3')
+  expect(heading).toBeGreaterThan(-1)
+  expect(drawn.filter(line => line === '⌬ Swarm run 3')).toHaveLength(1)
+  const main = drawn.findIndex(line => line.startsWith('▾ main'))
+  const coder = drawn.findIndex(line => line.startsWith('▸ coder coder-a'))
+  const lead = drawn.findIndex(line => line.startsWith('▸ lead lead-x'))
+  expect(main).toBeGreaterThan(-1)
+  expect(main).toBeLessThan(heading)
+  expect(heading).toBeLessThan(coder)
+  expect(coder).toBeLessThan(lead)
+
+  await pane.input({ key: 'task-query', text: 'lead' })
+  const found = await lines(pane)
+  expect(found).toContain('⌬ Swarm run 3')
+  expect(found.some(line => line.startsWith('▸ lead lead-x'))).toBe(true)
+  expect(found.some(line => line.startsWith('▸ coder coder-a'))).toBe(false)
+  expect(found.some(line => line.startsWith('▾ main'))).toBe(false)
+  await pane.unmount()
+})

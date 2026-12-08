@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { IndexTask } from '../types'
-import { blockedIds, buildCards, cardHeadParts, filterCards, splitTabs, staleLists, taskMark } from '../hooks/lib/taskpane'
+import { blockedIds, buildCards, cardHeadParts, filterCards, groupSwarm, labelSwarm, splitTabs, staleLists, taskMark } from '../hooks/lib/taskpane'
 
 const DAY = 86_400_000
 const NOW = 1_800_000_000_000
@@ -170,5 +170,52 @@ describe('marks and head', () => {
     expect(text(20)).toHaveLength(20)
     expect(text(20).endsWith('…')).toBe(true)
     expect(text(5)).toBe('▸ ab…')
+  })
+})
+
+describe('swarm task lists', () => {
+  const AGENTS = [
+    { sessionId: 'sw-coder', name: 'coder-a', role: 'coder', runId: 3, ended: false },
+    { sessionId: 'sw-lead', name: 'lead-x', role: 'lead', runId: 3, ended: true },
+    { sessionId: 'sw-old', name: 'coder-z', role: 'coder', runId: 2, ended: true },
+  ]
+
+  function lists() {
+    return [
+      { listId: 'sw-coder', mtimeMs: 3, tasks: [task('1', 'in_progress')] },
+      { listId: 'sess-1', mtimeMs: 2, tasks: [task('1', 'pending')] },
+      { listId: 'sw-lead', mtimeMs: 1, tasks: [task('1', 'pending')] },
+      { listId: 'sw-old', mtimeMs: 0, tasks: [task('1', 'pending')] },
+    ]
+  }
+
+  const cards = () => labelSwarm(buildCards(lists(), SESSIONS), AGENTS)
+
+  test('a card whose list ID is a swarm session ID shows the role and the name and carries its run', () => {
+    const byId = new Map(cards().map(card => [card.listId, card]))
+    expect(byId.get('sw-coder')).toMatchObject({ name: 'coder coder-a', runId: 3 })
+    expect(byId.get('sw-lead')).toMatchObject({ name: 'lead lead-x', runId: 3 })
+    expect(byId.get('sess-1')?.runId).toBeUndefined()
+    expect(byId.get('sess-1')?.name).toBe('main-agent')
+  })
+
+  test('two swarm cards of one run sit under one run, and the normal card stays outside every run', () => {
+    const groups = groupSwarm(splitTabs(cards()).active)
+    expect(groups.plain.map(card => card.listId)).toEqual(['sess-1'])
+    expect(groups.runs.map(run => [run.runId, run.cards.map(card => card.listId)])).toEqual([
+      [3, ['sw-coder', 'sw-lead']],
+      [2, ['sw-old']],
+    ])
+  })
+
+  test('with no swarm agents every card stays plain', () => {
+    const groups = groupSwarm(labelSwarm(buildCards(lists(), SESSIONS), []))
+    expect(groups.runs).toEqual([])
+    expect(groups.plain).toHaveLength(4)
+  })
+
+  test('search matches the role of a swarm card', () => {
+    expect(filterCards(cards(), 'lead').map(card => card.listId)).toEqual(['sw-lead'])
+    expect(filterCards(cards(), 'CODER').map(card => card.listId).sort()).toEqual(['sw-coder', 'sw-old'])
   })
 })

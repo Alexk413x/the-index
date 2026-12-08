@@ -9,6 +9,7 @@ import type {
   IndexPanel,
   IndexRateLimit,
   IndexSwarm,
+  IndexSwarmAgent,
   IndexTaskSummary,
   IndexTotals,
   IndexUsage,
@@ -401,7 +402,10 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
     line1.push(head)
   }
 
-  if (snap.swarm) line1.push(withMenu([icon(SYM_SWARM), sp, seg('SWARM', snap.swarm === 'running' ? c.good : c.branch)], 'swarm'))
+  if (snap.swarm) {
+    const tone = snap.swarm.state === 'running' ? c.good : c.branch
+    line1.push(withMenu([icon(SYM_SWARM), sp, seg('SWARM', tone), ...(snap.swarm.open > 0 ? [sp, seg(String(snap.swarm.open), tone)] : [])], 'swarm'))
+  }
 
   if (cfg.show.ide && host?.ide) line1.push([seg(host.ide, c.ide)])
 
@@ -657,10 +661,26 @@ export function lineText(line: Line): string {
   return line.map(part => part.map(s => s.text).join('')).join(' | ')
 }
 
-export function swarmRunning(reply: { text?: string; result?: unknown }): boolean {
+const positive = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0)
+
+function parseSwarmAgent(raw: unknown): IndexSwarmAgent[] {
+  if (!isRecord(raw)) return []
+  const { session_id: sessionId, name, role, run_id: runId, ended } = raw
+  if (typeof sessionId !== 'string' || typeof name !== 'string' || typeof role !== 'string' || typeof runId !== 'number') return []
+  return [{ sessionId, name, role, runId, ended: ended === true }]
+}
+
+export function parseSwarmStatus(reply: { text?: string; result?: unknown }): NonNullable<IndexSwarm> {
   const text = reply.text ?? (typeof reply.result === 'string' ? reply.result : undefined)
   const status = parseJson(text ?? '')
-  return isRecord(status) && status['running'] === true
+  if (!isRecord(status)) return { state: 'idle', open: 0, agents: [] }
+  const tasks = status['tasks']
+  const agents = status['agents']
+  return {
+    state: status['running'] === true ? 'running' : 'idle',
+    open: isRecord(tasks) ? positive(tasks['open']) : 0,
+    agents: Array.isArray(agents) ? agents.flatMap(parseSwarmAgent) : [],
+  }
 }
 
 const PANE_OPENED = /\bpane opened\b/i

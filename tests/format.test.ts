@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
+import type { IndexSwarm } from '../types'
+
 import {
   EMPTY_TOTALS,
   MAIN,
@@ -29,7 +31,7 @@ import {
   readConfig,
   repoWebFromRemote,
   resetsOf,
-  swarmRunning,
+  parseSwarmStatus,
   trackLimit,
   type Snapshot,
 } from '../hooks/lib/format'
@@ -600,14 +602,40 @@ describe('worktrees', () => {
 })
 
 describe('the sentinel-swarm button', () => {
-  test('the swarm_status reply reads as running only when running is true', () => {
-    expect(swarmRunning({ text: '{"running": true, "repo": "/work/app"}' })).toBe(true)
-    expect(swarmRunning({ text: '{"running": false, "repo": "/work/app"}' })).toBe(false)
-    expect(swarmRunning({ text: '{"running": "true"}' })).toBe(false)
-    expect(swarmRunning({ text: '[true]' })).toBe(false)
-    expect(swarmRunning({ text: 'not json' })).toBe(false)
-    expect(swarmRunning({ text: '' })).toBe(false)
-    expect(swarmRunning({})).toBe(false)
+  const IDLE = { state: 'idle', open: 0, agents: [] } as const
+
+  test('an older swarm_status reply with only running and repo reads as no open tasks and no agents', () => {
+    expect(parseSwarmStatus({ text: '{"running": true, "repo": "/work/app"}' })).toEqual({ state: 'running', open: 0, agents: [] })
+    expect(parseSwarmStatus({ text: '{"running": false, "repo": "/work/app"}' })).toEqual(IDLE)
+  })
+
+  test('the current reply carries the open task count and the agents', () => {
+    const reply = {
+      running: true,
+      repo: '/work/app',
+      tasks: { open: 4, done: 2 },
+      agents: [
+        { session_id: 's-1', name: 'coder-a', role: 'coder', run_id: 3, ended: false },
+        { session_id: 's-2', name: 'lead-x', role: 'lead', run_id: 3, ended: true },
+      ],
+    }
+    expect(parseSwarmStatus({ text: JSON.stringify(reply) })).toEqual({
+      state: 'running',
+      open: 4,
+      agents: [
+        { sessionId: 's-1', name: 'coder-a', role: 'coder', runId: 3, ended: false },
+        { sessionId: 's-2', name: 'lead-x', role: 'lead', runId: 3, ended: true },
+      ],
+    })
+    expect(parseSwarmStatus({ text: JSON.stringify({ running: false, repo: '/work/app', tasks: null, agents: [] }) })).toEqual(IDLE)
+  })
+
+  test('a reply that is not a status object, or carries malformed fields, reads as idle with what is valid', () => {
+    for (const text of ['{"running": "true"}', '[true]', 'not json', '']) expect(parseSwarmStatus({ text }).state).toBe('idle')
+    expect(parseSwarmStatus({})).toEqual(IDLE)
+    const messy = { running: true, tasks: { open: '4' }, agents: [null, 7, { session_id: 's-1' }, { session_id: 's-2', name: 'a', role: 'coder', run_id: 1 }] }
+    expect(parseSwarmStatus({ text: JSON.stringify(messy) })).toEqual({ state: 'running', open: 0, agents: [{ sessionId: 's-2', name: 'a', role: 'coder', runId: 1, ended: false }] })
+    expect(parseSwarmStatus({ text: JSON.stringify({ running: true, tasks: { open: -2 } }) }).open).toBe(0)
   })
 
   test('the Messages answer is passed on unless it only says the pane opened', () => {
@@ -618,30 +646,48 @@ describe('the sentinel-swarm button', () => {
   })
 
   test('a reply answered by a hook with only a result string reads the same', () => {
-    expect(swarmRunning({ result: '{"running": true, "repo": "/work/app"}' })).toBe(true)
-    expect(swarmRunning({ result: '{"running": false, "repo": "/work/app"}' })).toBe(false)
-    expect(swarmRunning({ result: { running: true } })).toBe(false)
-    expect(swarmRunning({ text: '{"running": false}', result: '{"running": true}' })).toBe(false)
+    expect(parseSwarmStatus({ result: '{"running": true, "repo": "/work/app"}' }).state).toBe('running')
+    expect(parseSwarmStatus({ result: '{"running": false, "repo": "/work/app"}' }).state).toBe('idle')
+    expect(parseSwarmStatus({ result: { running: true } }).state).toBe('idle')
+    expect(parseSwarmStatus({ text: '{"running": false}', result: '{"running": true}' }).state).toBe('idle')
   })
 
   test('line 1 shows the swarm button between the model and the IDE whenever sentinel-swarm is detected, green while a run is active', () => {
     const cfg = readConfig({})
     const host = { sessionName: '', bridged: false, ide: 'VS Code', agent: '', project: '' }
-    const line1 = (swarm?: 'idle' | 'running' | null) => buildLines(snapshot({ host, swarm }), cfg)[0] ?? []
+    const line1 = (swarm?: IndexSwarm) => buildLines(snapshot({ host, swarm }), cfg)[0] ?? []
+    const state = (name: 'idle' | 'running', open = 0): IndexSwarm => ({ state: name, open, agents: [] })
     const model = line1(null).findIndex(part => part.some(s => s.menu === 'model'))
-    const ide = (swarm: 'idle' | 'running') => line1(swarm).findIndex(part => part[0]?.text === 'VS Code')
-    for (const swarm of ['idle', 'running'] as const) {
-      expect(line1(swarm)[model + 1]).toEqual([
+    const ide = (swarm: IndexSwarm) => line1(swarm).findIndex(part => part[0]?.text === 'VS Code')
+    for (const name of ['idle', 'running'] as const) {
+      expect(line1(state(name))[model + 1]).toEqual([
         { text: '⌬', color: cfg.colors.icons, menu: 'swarm' },
         { text: ' ', color: cfg.colors.icons, menu: 'swarm' },
-        { text: 'SWARM', color: swarm === 'running' ? cfg.colors.good : cfg.colors.branch, menu: 'swarm' },
+        { text: 'SWARM', color: name === 'running' ? cfg.colors.good : cfg.colors.branch, menu: 'swarm' },
       ])
-      expect(ide(swarm)).toBe(model + 2)
+      expect(ide(state(name))).toBe(model + 2)
     }
-    expect(lineText(line1('idle'))).toContain(' | ⌬ SWARM | VS Code | ')
+    expect(lineText(line1(state('idle')))).toContain(' | ⌬ SWARM | VS Code | ')
     for (const swarm of [null, undefined]) {
       expect(line1(swarm).flat().some(s => s.menu === 'swarm')).toBe(false)
-      expect(lineText(line1(swarm))).toBe(lineText(line1('idle')).replace(' | ⌬ SWARM', ''))
+      expect(lineText(line1(swarm))).toBe(lineText(line1(state('idle'))).replace(' | ⌬ SWARM', ''))
     }
+  })
+
+  test('line 1 adds the open task count after SWARM in the same colour, and nothing when no task is open', () => {
+    const cfg = readConfig({})
+    const host = { sessionName: '', bridged: false, ide: 'VS Code', agent: '', project: '' }
+    const line1 = (swarm: IndexSwarm) => buildLines(snapshot({ host, swarm }), cfg)[0] ?? []
+    const model = line1(null).findIndex(part => part.some(s => s.menu === 'model'))
+    for (const name of ['idle', 'running'] as const) {
+      const tone = name === 'running' ? cfg.colors.good : cfg.colors.branch
+      expect(line1({ state: name, open: 4, agents: [] })[model + 1]?.slice(2)).toEqual([
+        { text: 'SWARM', color: tone, menu: 'swarm' },
+        { text: ' ', color: cfg.colors.icons, menu: 'swarm' },
+        { text: '4', color: tone, menu: 'swarm' },
+      ])
+    }
+    expect(lineText(line1({ state: 'running', open: 4, agents: [] }))).toContain(' | ⌬ SWARM 4 | VS Code | ')
+    expect(lineText(line1({ state: 'running', open: 0, agents: [] }))).toContain(' | ⌬ SWARM | VS Code | ')
   })
 })

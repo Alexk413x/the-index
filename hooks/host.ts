@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolCallArgs } from 'claude-code'
 
 import type { IndexHarness, IndexSwarm } from '../types'
-import { messagesNotice, normPath, projectName, swarmRunning } from './lib/format'
+import { messagesNotice, normPath, parseSwarmStatus, projectName } from './lib/format'
 import { transcriptTitle } from './lib/panels'
 import { isRecord, parseJson } from './lib/git'
 import { parseAgentFile } from './lib/agents'
@@ -291,16 +291,16 @@ export async function openMessages($: EngineInterface): Promise<void> {
 
 export async function refreshSwarm($: EngineInterface): Promise<void> {
   const tools = await $.tool.list().catch(() => [])
-  let state: IndexSwarm | null = null
+  let state: IndexSwarm = null
   if (tools.some(t => t.name === SWARM_STATUS_TOOL)) {
     try {
       // sentinel-swarm registers its tools at runtime, so the generated types don't list them.
-      state = swarmRunning(await $.tool.call({ tool: SWARM_STATUS_TOOL, repo: await $.session.cwd() } as ToolCallArgs)) ? 'running' : 'idle'
+      state = parseSwarmStatus(await $.tool.call({ tool: SWARM_STATUS_TOOL, repo: await $.session.cwd() } as ToolCallArgs))
     } catch {
-      state = 'idle'
+      state = { state: 'idle', open: 0, agents: [] }
     }
   }
-  if (state !== (await read($, swarm))) await update($, swarm, () => state)
+  if (!same(state, await read($, swarm))) await update($, swarm, () => state)
 }
 
 export async function openSwarm($: EngineInterface): Promise<void> {

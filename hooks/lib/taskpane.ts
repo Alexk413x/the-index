@@ -1,4 +1,4 @@
-import type { IndexTask, IndexTaskCard, IndexTaskTab } from '../../types'
+import type { IndexSwarmAgent, IndexTask, IndexTaskCard, IndexTaskTab } from '../../types'
 import { idOrder, summarizeTasks, taskLine } from './tasks'
 
 export type TaskCard = IndexTaskCard
@@ -57,6 +57,26 @@ export function buildCards(lists: readonly TaskListInput[], sessions: readonly T
     .map(list => ({ card: cardOf(list, byId.get(list.listId)), mtimeMs: list.mtimeMs }))
     .sort((a, b) => Number(b.card.inProgress > 0) - Number(a.card.inProgress > 0) || b.mtimeMs - a.mtimeMs || a.card.name.localeCompare(b.card.name))
     .map(({ card }) => card)
+}
+
+export function labelSwarm(cards: readonly TaskCard[], agents: readonly IndexSwarmAgent[]): TaskCard[] {
+  const byId = new Map(agents.map(agent => [agent.sessionId, agent]))
+  return cards.map(card => {
+    const agent = byId.get(card.listId)
+    return agent ? { ...card, name: `${agent.role} ${agent.name}`, runId: agent.runId } : card
+  })
+}
+
+export type CardGroups = { plain: TaskCard[]; runs: { runId: number; cards: TaskCard[] }[] }
+
+export function groupSwarm(cards: readonly TaskCard[]): CardGroups {
+  const runs = new Map<number, TaskCard[]>()
+  const plain: TaskCard[] = []
+  for (const card of cards) {
+    if (card.runId === undefined) plain.push(card)
+    else runs.set(card.runId, [...(runs.get(card.runId) ?? []), card])
+  }
+  return { plain, runs: [...runs].map(([runId, grouped]) => ({ runId, cards: grouped })).sort((a, b) => b.runId - a.runId) }
 }
 
 export function isCompleted(card: TaskCard): boolean {
