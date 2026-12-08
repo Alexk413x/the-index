@@ -26,6 +26,9 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     and opening URLs and folders.
   - `hooks/tasks.ts` — reads the session's task list folder (`<config>/tasks/<list id>`)
     into the `tasks` atom, and opens the Task List.
+  - `hooks/taskpane.tsx` — the Task List pane: reads every list under `<config>/tasks` and
+    the session registry, opens and closes the pane, handles its tab, card and search
+    input, draws it, and removes completed lists older than 30 days once an hour.
 - `hooks/lib/` — pure modules with no `$`:
   - `format.ts` — config, formatters, and `buildLines`, which builds the band.
   - `panels.ts` — the rows above the band (`panelLines`), their order, and which model
@@ -42,6 +45,8 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
   - `git.ts` — git output parsers and the shared rate-limit file's format.
   - `agents.ts` — agent file frontmatter and the theme key of an agent colour.
   - `tasks.ts` — a task file's parser, the task count summary, and the active task's line.
+  - `taskpane.ts` — the Task List pane's cards, tabs, search filter, task marks, head line
+    and the stale list rule.
   - `charts.ts` — braille line charts and block bar charts as row items.
   - `ledger.ts` — a day's usage entry, its split by agent, model and effort, and the usage summary.
   - `share.ts` — the per-session usage files' format, their split by month, a passed month's totals, and
@@ -86,5 +91,8 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
   totals file reads back, and only once three more full months have passed.
 - State holds only what the band draws. Other sessions' turns stay in module memory:
   the band reads state on every draw.
+- The one write under `<config>/tasks` is `cleanTaskLists` in `hooks/taskpane.tsx`. It removes
+  a list folder only when every task parses and is completed, the newest task file is over
+  30 days old, and no session in the registry owns the list.
 - Before committing, run `claude plugin test .`, `npx -p typescript@7 tsc -p .` and
   `claude plugin validate --strict .`. Local results are the gate.

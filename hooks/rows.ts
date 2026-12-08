@@ -280,7 +280,7 @@ export async function onBandMessage($: EngineInterface, e: UiMessageArgument): P
     await openMessages($)
   } else if (panel === 'tasks' && data['pick'] === TASKS_PICK && e.element === `${panel}-row`) {
     const list = await read($, tasks)
-    if (list) openTaskList($, list.listId)
+    if (list) await openTaskList($, list.listId)
   } else if (typeof data['pick'] === 'string' && e.element === `${panel}-row`) {
     await applyPick($, panel, typeof data['target'] === 'string' ? data['target'] : MAIN, data['pick'])
   }

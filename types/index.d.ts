@@ -131,6 +131,21 @@ export type IndexTaskSummary = { open: number; inProgress: number; active: Index
 
 export type IndexTaskList = { listId: string; summary: IndexTaskSummary }
 
+export type IndexTaskGroup = { owner: string; tasks: IndexTask[]; open: number; inProgress: number }
+
+export type IndexTaskCard = {
+  listId: string
+  name: string
+  live: boolean
+  open: number
+  inProgress: number
+  done: number
+  active: IndexTask | null
+  groups: IndexTaskGroup[]
+}
+
+export type IndexTaskTab = 'active' | 'completed'
+
 export type IndexHarness = { name: string; label: string }
 
 export type IndexSwarm = 'idle' | 'running'
@@ -348,6 +363,11 @@ declare module 'claude-code' {
       deviceRepos: readonly IndexDeviceRepo[]
       swarm: IndexSwarm | null
       tasks: IndexTaskList | null
+      taskPaneOpen: boolean
+      taskPaneTab: IndexTaskTab
+      taskPaneExpanded: readonly string[]
+      taskPaneQuery: string
+      taskCards: readonly IndexTaskCard[]
       usageSummary: IndexUsageSummary | null
       accountUsage: IndexAccountUsage | null
       usageLogs: readonly IndexUsageLogMonth[]

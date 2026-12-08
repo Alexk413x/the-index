@@ -5,6 +5,7 @@ import type { IndexTask, IndexTaskList } from '../types'
 import { configDir, listNames } from './host'
 import { same } from './lib/serial'
 import { parseTask, summarizeTasks } from './lib/tasks'
+import { openTaskPane } from './taskpane'
 
 // The validator reads an atom only in the file that declares it, so each file declares the atoms it uses.
 const tasks = atom({ plugin: 'the-index', key: 'tasks' } as const, null)
@@ -35,7 +36,6 @@ export async function refreshTasks($: EngineInterface): Promise<void> {
   if (!same(next, await read($, tasks))) await update($, tasks, () => next)
 }
 
-export function openTaskList($: EngineInterface, id: string): void {
-  $.ui.log(`the-index: opening task list ${id}`, { to: 'debug' })
-  $.ui.toast('Task List pane: next phase')
+export async function openTaskList($: EngineInterface, id: string): Promise<void> {
+  await openTaskPane($, id)
 }

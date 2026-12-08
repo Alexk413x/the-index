@@ -4,11 +4,13 @@ import type { IndexEffort } from '../types'
 import { readConfig } from './lib/format'
 import { EFFORTS } from './lib/panels'
 import { isUserPrompt, type DETAIL_PANE as PANE_ID } from './lib/detail'
+import { isTaskElement, type TASKS_PANE as TASKS_PANE_ID } from './lib/taskpane'
 import { renderBand } from './band'
 import { attachClient, detachClient, loadHarnesses, notePromptTitle, refreshHost, refreshHostAfterClear, refreshLinkUntilLinked, refreshSwarm } from './host'
 import { countPrompt, detailClosed, onPaneMessage, renderDetail } from './pane'
 import { forgetPrs, pollRepo, refreshDevice, refreshGit, refreshGitSoon, refreshWorktrees, refreshWorktreesSoon, resolveGitDirs, stampRepo } from './repo'
 import { refreshTasks } from './tasks'
+import { cleanTaskLists, onTaskPaneMessage, refreshTaskPane, renderTaskPane, taskPaneClosed } from './taskpane'
 import { chooseStep, clearUltracode, followModel, onBandMessage, placeSlot, setMainEffort, setPinned, settleStep, syncUltracode } from './rows'
 import {
   countCompaction,
@@ -29,6 +31,7 @@ import {
 
 const GIT_STAT_EVERY_MS = 10_000
 const TASKS_EVERY_MS = 5_000
+const TASKS_CLEAN_EVERY_MS = 3_600_000
 const GIT_LOCAL_EVERY_MS = 60_000
 const GIT_FULL_EVERY_MS = 300_000
 const HOST_MIN_GAP_MS = 300_000
@@ -39,6 +42,7 @@ const CLEAR_SETTLE_MS = 1000
 const PR_COMMAND = /\b(gh\s+pr|git\s+push)\b/
 // The validator reads a matcher's value only from a const in this file, so the pane id is repeated here.
 const DETAIL_PANE: typeof PANE_ID = 'the-index-detail'
+const TASKS_PANE: typeof TASKS_PANE_ID = 'the-index-tasks'
 
 let hostAt = 0
 let faultRedraws = 0
@@ -72,6 +76,10 @@ export const register: Register = (on, options) => {
     })
     $.clock.every(TASKS_EVERY_MS, () => {
       void refreshTasks($)
+      void refreshTaskPane($)
+    })
+    $.clock.every(TASKS_CLEAN_EVERY_MS, () => {
+      void cleanTaskLists($)
     })
     // Edits made outside the session (an IDE, another terminal) touch no file in .git.
     $.clock.every(GIT_LOCAL_EVERY_MS, () => {
@@ -90,7 +98,7 @@ export const register: Register = (on, options) => {
 
   on('ui.message', { component: 'AbovePrompt' }, async ($, e) => onBandMessage($, e))
 
-  on('ui.message', { component: 'Pane' }, async ($, e) => onPaneMessage($, e))
+  on('ui.message', { component: 'Pane' }, async ($, e) => (isTaskElement(e.element) ? onTaskPaneMessage($, e) : onPaneMessage($, e)))
 
   // After a Client fails twice the engine draws nothing at its site until a plugin asks for a redraw.
   on('ui.fault', async ($, e, next) => {
@@ -111,10 +119,13 @@ export const register: Register = (on, options) => {
   on('ui.close', async ($, e, next) => {
     const result = await next(e)
     if (e.id === DETAIL_PANE) await detailClosed($)
+    if (e.id === TASKS_PANE) await taskPaneClosed($)
     return result
   })
 
   on('ui.render', { component: 'Pane', requestId: DETAIL_PANE }, async ($, e, next) => (await renderDetail($, e, cfg)) ?? next(e))
+
+  on('ui.render', { component: 'Pane', requestId: TASKS_PANE }, async ($, e, next) => (await renderTaskPane($, e, cfg)) ?? next(e))
 
   on('command.run', { command: 'index-effort' }, async $ => {
     await setPinned($, 'effort', true)
@@ -211,7 +222,10 @@ export const register: Register = (on, options) => {
       const path: unknown = e.file_path
       await recordEdit($, r.result, e.agentId === undefined, typeof path === 'string' ? path : undefined)
     }
-    if ((e.tool === 'TaskCreate' || e.tool === 'TaskUpdate') && !r.isError) void refreshTasks($)
+    if ((e.tool === 'TaskCreate' || e.tool === 'TaskUpdate') && !r.isError) {
+      void refreshTasks($)
+      void refreshTaskPane($)
+    }
     if (e.tool === 'Bash' && typeof e.command === 'string' && PR_COMMAND.test(e.command)) forgetPrs()
     if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'Bash') refreshGitSoon($)
     return r

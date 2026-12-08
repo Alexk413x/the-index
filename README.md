@@ -36,6 +36,13 @@ claude plugin install the-index@alexk413x
 - **Tasks.** When the session's task list has open or in-progress tasks, line 1 starts
   with **☰** and their count, green while a task is in progress. Hover it to open a row
   with the active task's line and an **Open Task List** button. Click it to pin the row.
+- **Task List pane.** The **Open Task List** button opens a pane on the right with one
+  card for each task list in `~/.claude/tasks`: the session's own, its subagents' tasks
+  grouped under their names, and lists other sessions or a shared list ID use. The
+  **Active** and **Completed** tabs split the cards by whether every task is done. A card
+  head shows the agent name, its in-progress and open counts and the active task. Click
+  a head to list its tasks, marked ✓ done, ● in progress, ○ pending, ⊘ blocked. The
+  search field filters by agent, subagent or task text.
 - **Worktrees.** When the session's repo has extra git worktrees, such as the ones
   Claude Code's agents create, the band shows ⑂ and their count after the folder name.
   A folder that isn't a repo shows none. Hover it to list each worktree with its branch
@@ -105,7 +112,7 @@ collects no telemetry.
   - the session repo's worktree list (`.git/worktrees`), for the ⑂ count;
   - IDE lock files (`~/.claude/ide`), for the connected IDE;
   - the task lists (`~/.claude/tasks`), for the session's task count, every 5 seconds and
-    after each task change;
+    after each task change, and for every list while the Task List pane is open;
   - agent files in `~/.claude/agents` and `.claude/agents`, for agent colours;
   - your Claude Code settings, for the saved model and effort.
 - **Writes:**
@@ -114,7 +121,11 @@ collects no telemetry.
     that has passed. It removes a month's folder after three more full months;
   - `claude-statusline-ratelimits.json` in the temp folder, shared with other sessions;
   - `the-index/limit-resets.json` in your Claude config folder, shared with other
-    sessions, holding each limit window's last reading and its count of early resets.
+    sessions, holding each limit window's last reading and its count of early resets;
+  - once an hour, it removes the task list folders in `~/.claude/tasks` whose tasks are all
+    completed and whose newest task file is over 30 days old. It never removes a list with
+    an unfinished task, a task file it cannot read, or a list that belongs to a session in
+    the session registry.
 - **Calls:** the ide-agent-tabs plugin's tools, when installed, to list agent CLIs and
   open one in a new tab, and to open the Agent Tabs Messages pane; and the
   sentinel-swarm plugin's tools, when installed, every 30 seconds to check for a swarm

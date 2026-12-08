@@ -18,7 +18,7 @@ export function parseTask(source: string): IndexTask | null {
   return { id, subject, activeForm: text(data['activeForm']), status, owner: text(data['owner']), blockedBy }
 }
 
-function idOrder(a: IndexTask, b: IndexTask): number {
+export function idOrder(a: IndexTask, b: IndexTask): number {
   const x = Number(a.id)
   const y = Number(b.id)
   if (Number.isNaN(x) || Number.isNaN(y)) return a.id.localeCompare(b.id)
