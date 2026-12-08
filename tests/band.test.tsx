@@ -84,7 +84,7 @@ function engine(on: On) {
   on('session.compact', ($, e) => ({ messages: e.messages }))
   on('session.measure', () => ({ changed: [] }))
   on('agent.list', () => ({
-    value: [{ id: 'a1', description: 'Scan the repo', type: 'Explore', status: 'running' }],
+    value: [{ id: 'a1', description: 'Scan the repo', type: 'Explore', status: 'running' }] as never,
   }))
   on('turn.step', async function* ($, e) {
     seenEfforts.push(e.effort)
