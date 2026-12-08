@@ -33,9 +33,10 @@ claude plugin install the-index@alexk413x
   tokens, cache hits, speed and dollars, so expensive turns stand out.
 - **Git state.** See what your next commit and your next PR hold, so you don't need to
   run `git status` or open GitHub.
-- **Tasks.** When the session's task list has open or in-progress tasks, line 1 starts
-  with **☰** and their count, green while a task is in progress. Hover it to open a row
-  with the active task's line and an **Open Task List** button. Click it to pin the row.
+- **Tasks.** When the session's task list has open or in-progress tasks, their count
+  sits in front of the session name, in the same colour. Hover the name to open the
+  session table: its first row, **Tasks**, shows the active task on one line and an
+  **Open Task List** button. Click the name to pin the table.
 - **Task List pane.** The **Open Task List** button opens a pane on the right with one
   card for each task list in `~/.claude/tasks`: the session's own, its subagents' tasks
   grouped under their names, and lists other sessions or a shared list ID use. The

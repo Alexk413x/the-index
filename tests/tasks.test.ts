@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import type { IndexTask } from '../types'
+import type { IndexTask, IndexTaskList } from '../types'
 import { EMPTY_TOTALS, buildLines, readConfig, type Snapshot } from '../hooks/lib/format'
 import { MIDDLE_WIDTH, TASKS_PICK, panelLines, sectionWidth, type PanelView } from '../hooks/lib/panels'
 import { parseTask, summarizeTasks, taskLine } from '../hooks/lib/tasks'
@@ -98,7 +98,7 @@ describe('taskLine', () => {
 
 describe('the tasks row', () => {
   test('cuts a long line to the middle width with a final ellipsis and ends with the open button', () => {
-    const rows = panelLines('tasks', view(task('1', 'in_progress', { activeForm: 'x'.repeat(200) })))
+    const rows = panelLines('session', view(task('1', 'in_progress', { activeForm: 'x'.repeat(200) })))
     expect(rows).toHaveLength(1)
     const [, ...rest] = rows[0] ?? []
     const button = rest[rest.length - 1]
@@ -111,33 +111,36 @@ describe('the tasks row', () => {
   })
 
   test('keeps a short line whole', () => {
-    const rows = panelLines('tasks', view(task('1', 'in_progress', { activeForm: 'Probing A' })))
+    const rows = panelLines('session', view(task('1', 'in_progress', { activeForm: 'Probing A' })))
     expect(rows[0]?.[1]?.text).toBe('Probing A')
   })
 
   test('draws no row without a list', () => {
-    expect(panelLines('tasks', { cfg: readConfig({}), tasks: null } as PanelView)).toEqual([])
+    expect(panelLines('session', { cfg: readConfig({}), tasks: null } as PanelView)).toEqual([])
   })
 })
 
 describe('the band count', () => {
   const list = (tasks: IndexTask[]) => ({ listId: 'list', summary: summarizeTasks(tasks) })
-  const hasTasks = (snap: Snapshot) => buildLines(snap, readConfig({})).some(line => line.some(part => part.some(s => s.menu === 'tasks')))
+  const named = (tasks: IndexTaskList | null) => snapshot({ tasks, host: { sessionName: 'peer' } as Snapshot['host'] })
+  const sessionText = (snap: Snapshot) =>
+    buildLines(snap, readConfig({}))[0]
+      ?.flat()
+      .filter(s => s.menu === 'session')
+      .map(s => s.text)
+      .join('')
 
-  test('shows nothing without a list or without open tasks', () => {
-    expect(hasTasks(snapshot())).toBe(false)
-    expect(hasTasks(snapshot({ tasks: null }))).toBe(false)
-    expect(hasTasks(snapshot({ tasks: list([task('1', 'completed')]) }))).toBe(false)
+  test('shows no count without a list or without open tasks', () => {
+    expect(sessionText(named(null))).toBe('peer')
+    expect(sessionText(named(list([task('1', 'completed')])))).toBe('peer')
   })
 
-  test('leads line 1 with the open and in-progress count', () => {
+  test('puts the open and in-progress count in front of the session name, in the session colour and menu', () => {
     const cfg = readConfig({})
-    const snap = snapshot({ tasks: list([task('1', 'in_progress'), task('2', 'pending'), task('3', 'pending')]) })
-    const first = buildLines(snap, cfg)[0]?.[0] ?? []
-    expect(first.map(s => s.text).join('')).toBe('☰ 3')
-    expect(first.every(s => s.menu === 'tasks')).toBe(true)
-    expect(first[2]?.color).toBe(cfg.colors.good)
-    const idle = buildLines(snapshot({ tasks: list([task('1', 'pending')]) }), cfg)[0]?.[0] ?? []
-    expect(idle[2]?.color).toBe(cfg.colors.branch)
+    const snap = named(list([task('1', 'in_progress'), task('2', 'pending'), task('3', 'pending')]))
+    expect(sessionText(snap)).toBe('3 peer')
+    const count = buildLines(snap, cfg)[0]?.flat().find(s => s.text === '3')
+    expect(count?.color).toBe(cfg.colors.session)
+    expect(buildLines(snap, cfg).some(line => line.some(part => part.some(s => (s.menu as string) === 'tasks')))).toBe(false)
   })
 })

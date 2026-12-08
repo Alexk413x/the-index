@@ -103,15 +103,15 @@ const PANE = { title: 'Task List', isFocused: false, bodyColumns: 60, placement:
 async function openFromBand($: Parameters<TestBody>[0]): Promise<void> {
   await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true } as never)
   const band = await $.ui.mount({ plugin: 'the-index', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  await band.post({ press: true }, { in: 'tasks-chip' })
-  const rowProps = (await band.find({ key: 'tasks-row' }))?.props['props'] as { gap: number; lines: { text: string; pick?: string; tight?: boolean; pad?: number }[][] } | undefined
+  await band.post({ press: true }, { in: 'session-chip' })
+  const rowProps = (await band.find({ key: 'session-row' }))?.props['props'] as { gap: number; lines: { text: string; pick?: string; tight?: boolean; pad?: number }[][] } | undefined
   const rows = rowProps?.lines ?? []
   const y = rows.findIndex(line => line.some(item => item.pick === 'tasks:open'))
   expect(y).toBeGreaterThanOrEqual(0)
   const line = rows[y] ?? []
   const index = line.findIndex(item => item.pick === 'tasks:open')
   const x = line.slice(0, index + 1).reduce((sum, item, i) => sum + (i > 0 && !item.tight ? (rowProps?.gap ?? 0) : 0) + (i < index ? item.text.length + (item.pad ?? 0) : 0), 0)
-  await band.pointer({ type: 'up', x, y, button: 'left', in: 'tasks-row' })
+  await band.pointer({ type: 'up', x, y, button: 'left', in: 'session-row' })
   await band.unmount()
 }
 

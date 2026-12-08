@@ -40,7 +40,7 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     - `meters.ts` — the context, call and total cards, and usage rows.
     - `pickers.ts` — the harness, effort and model rows.
     - `session.ts` — the session row.
-    - `tasks.ts` — the tasks row.
+    - `tasks.ts` — the Tasks row, the session table's first row.
     - `worktrees.ts` — the worktrees row.
   - `git.ts` — git output parsers and the shared rate-limit file's format.
   - `agents.ts` — agent file frontmatter and the theme key of an agent colour.

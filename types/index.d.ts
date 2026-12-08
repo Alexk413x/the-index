@@ -103,7 +103,6 @@ export type IndexHost = {
 }
 
 export type IndexPanel =
-  | 'tasks'
   | 'harness'
   | 'effort'
   | 'model'

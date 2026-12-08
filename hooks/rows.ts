@@ -278,7 +278,7 @@ export async function onBandMessage($: EngineInterface, e: UiMessageArgument): P
     }
   } else if (panel === 'session' && data['pick'] === MESSAGES_PICK && e.element === `${panel}-row`) {
     await openMessages($)
-  } else if (panel === 'tasks' && data['pick'] === TASKS_PICK && e.element === `${panel}-row`) {
+  } else if (panel === 'session' && data['pick'] === TASKS_PICK && e.element === `${panel}-row`) {
     const list = await read($, tasks)
     if (list) await openTaskList($, list.listId)
   } else if (typeof data['pick'] === 'string' && e.element === `${panel}-row`) {

@@ -2,6 +2,7 @@ import type { PanelView, RowItem } from '../panels'
 import { fmtClock } from '../format'
 import { COPY_PICK, MESSAGES_PICK } from './constants'
 import type { Kit } from './kit'
+import { taskLines } from './tasks'
 
 type CopyField = 'title' | 'name' | 'id' | 'remote'
 
@@ -22,7 +23,7 @@ export function sessionLines(view: PanelView, kit: Kit): RowItem[][] {
   const { cfg } = view
   const { note, title, middle } = kit
   const host = view.host
-  if (!host) return []
+  if (!host) return taskLines(view, kit)
   const value = (text: string, color = cfg.colors.session): RowItem => ({ text, color })
   const copyable = (field: CopyField, color = cfg.colors.session): RowItem => ({ ...value(copyValue(host, field), color), pick: `${COPY_PICK}${field}` })
   const messages: RowItem = { text: 'Open Messages', color: cfg.colors.branch, pick: MESSAGES_PICK }
@@ -47,5 +48,5 @@ export function sessionLines(view: PanelView, kit: Kit): RowItem[][] {
     ])
   }
   rows.push(['Folder', [value(host.cwd ?? '')], note(`Claude Code ${host.version ?? ''}`)])
-  return rows.map(([label, values, extra]) => [title(label), ...middle(values), ...(extra ? [extra] : [])])
+  return [...taskLines(view, kit), ...rows.map(([label, values, extra]) => [title(label), ...middle(values), ...(extra ? [extra] : [])])]
 }

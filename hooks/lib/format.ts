@@ -58,7 +58,6 @@ const SYM_REMOTE_ON = '●'
 const SYM_REMOTE_OFF = '○'
 const SYM_AGENT = '⤷'
 const SYM_SWARM = '⌬'
-const SYM_TASKS = '☰'
 
 const SEGMENTS = [
   'remote',
@@ -363,17 +362,19 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
   const line1: Part[] = []
   const host = snap.host
 
-  const pending = snap.tasks ? snap.tasks.summary.open + snap.tasks.summary.inProgress : 0
-  if (snap.tasks && pending > 0) {
-    line1.push(withMenu([icon(SYM_TASKS), sp, seg(String(pending), snap.tasks.summary.inProgress > 0 ? c.good : c.branch)], 'tasks'))
-  }
-
   const name: Seg[] = []
   if (cfg.show.remote && host?.bridged) {
     name.push(snap.clients > 0 ? seg(SYM_REMOTE_ON, c.good) : seg(SYM_REMOTE_OFF, c.icons))
   }
-  if (cfg.show.session && host?.sessionName) {
+  const pending = snap.tasks ? snap.tasks.summary.open + snap.tasks.summary.inProgress : 0
+  const named = cfg.show.session && !!host?.sessionName
+  if (pending > 0) {
     if (name.length) name.push(sp)
+    name.push({ text: String(pending), color: c.session, menu: 'session' })
+    if (named) name.push({ text: ' ', color: c.session, menu: 'session' })
+  }
+  if (named && host?.sessionName) {
+    if (name.length && pending === 0) name.push(sp)
     name.push({ text: host.sessionName, color: c.session, menu: 'session' })
   }
   if (name.length) line1.push(name)
