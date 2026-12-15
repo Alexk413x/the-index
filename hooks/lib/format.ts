@@ -8,13 +8,11 @@ import type {
   IndexHost,
   IndexPanel,
   IndexRateLimit,
-  IndexSwarm,
-  IndexSwarmAgent,
   IndexTaskSummary,
   IndexTotals,
   IndexUsage,
 } from '../../types'
-import { isRecord, parseJson } from './git'
+import { isRecord } from './git'
 
 export const MAIN = 'main'
 
@@ -57,7 +55,6 @@ export const SYM_WT = '⑂'
 const SYM_REMOTE_ON = '●'
 const SYM_REMOTE_OFF = '○'
 const SYM_AGENT = '⤷'
-const SYM_SWARM = '⌬'
 
 const SEGMENTS = [
   'remote',
@@ -315,7 +312,7 @@ export function nextChangeMs(snap: Snapshot, cfg: Config): number {
   return Math.max(1000, Math.min(...candidates))
 }
 
-type Menu = IndexPanel | 'project' | 'swarm'
+type Menu = IndexPanel | 'project'
 export type Seg = { text: string; color: string; menu?: Menu }
 type Part = readonly Seg[]
 type Line = readonly Part[]
@@ -332,7 +329,6 @@ export type Snapshot = {
   agentEfforts: Readonly<Record<string, IndexEffort>>
   agentModels: Readonly<Record<string, string>>
   worktrees?: number
-  swarm?: IndexSwarm | null
   tasks?: { listId: string; summary: IndexTaskSummary } | null
 }
 
@@ -352,7 +348,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
   const halves = (head: Seg, bits: Seg[][], tokens: Menu, code: Menu): Seg[] => {
     const at = bits.findIndex(b => b[0]?.text === SYM_LINES)
     const split = at < 0 ? bits.length : at
-    const front = withMenu([head, sp, ...joinWith(bits.slice(0, split), sp)], tokens)
+    const front = [head, sp, ...withMenu(joinWith(bits.slice(0, split), sp), tokens)]
     const back = bits.slice(split)
     return back.length ? [...front, sp, ...withMenu(joinWith(back, sp), code)] : front
   }
@@ -401,11 +397,6 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
     head.push({ text: model, color: c.model, menu: 'model' })
     head.push(sp, { text: effort || SHADE.repeat(2), color: c.model, menu: 'effort' })
     line1.push(head)
-  }
-
-  if (snap.swarm) {
-    const tone = snap.swarm.state === 'running' ? c.good : c.branch
-    line1.push(withMenu([icon(SYM_SWARM), sp, seg('SWARM', tone), ...(snap.swarm.open > 0 ? [sp, seg(String(snap.swarm.open), tone)] : [])], 'swarm'))
   }
 
   if (cfg.show.ide && host?.ide) line1.push([seg(host.ide, c.ide)])
@@ -660,28 +651,6 @@ function joinWith(groups: readonly Seg[][], sep: Seg): Seg[] {
 
 export function lineText(line: Line): string {
   return line.map(part => part.map(s => s.text).join('')).join(' | ')
-}
-
-const positive = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0)
-
-function parseSwarmAgent(raw: unknown): IndexSwarmAgent[] {
-  if (!isRecord(raw)) return []
-  const { session_id: sessionId, name, role, run_id: runId, ended } = raw
-  if (typeof sessionId !== 'string' || typeof name !== 'string' || typeof role !== 'string' || typeof runId !== 'number') return []
-  return [{ sessionId, name, role, runId, ended: ended === true }]
-}
-
-export function parseSwarmStatus(reply: { text?: string; result?: unknown }): NonNullable<IndexSwarm> {
-  const text = reply.text ?? (typeof reply.result === 'string' ? reply.result : undefined)
-  const status = parseJson(text ?? '')
-  if (!isRecord(status)) return { state: 'idle', open: 0, agents: [] }
-  const tasks = status['tasks']
-  const agents = status['agents']
-  return {
-    state: status['running'] === true ? 'running' : 'idle',
-    open: isRecord(tasks) ? positive(tasks['open']) : 0,
-    agents: Array.isArray(agents) ? agents.flatMap(parseSwarmAgent) : [],
-  }
 }
 
 const PANE_OPENED = /\bpane opened\b/i

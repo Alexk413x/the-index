@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ToolCallArgs } from 'claude-code'
 
-import type { IndexHarness, IndexSwarm } from '../types'
-import { messagesNotice, normPath, parseSwarmStatus, projectName } from './lib/format'
+import type { IndexHarness } from '../types'
+import { messagesNotice, normPath, projectName } from './lib/format'
 import { transcriptTitle } from './lib/panels'
 import { isRecord, parseJson } from './lib/git'
 import { parseAgentFile } from './lib/agents'
@@ -13,12 +13,9 @@ const host = atom({ plugin: 'the-index', key: 'host' } as const, null)
 const clients = atom({ plugin: 'the-index', key: 'clients' } as const, {})
 const harnesses = atom({ plugin: 'the-index', key: 'harnesses' } as const, null)
 const agentColors = atom({ plugin: 'the-index', key: 'agentColors' } as const, {})
-const swarm = atom({ plugin: 'the-index', key: 'swarm' } as const, null)
 
 const AGENT_TABS = 'plugin:ide-agent-tabs:ide-agent-tabs'
 const MESSAGES_TOOL: string = 'mcp__ide-agent-tabs__open_agent_messages'
-const SWARM_STATUS_TOOL: string = 'mcp__sentinel-swarm__swarm_status'
-const SWARM_PANEL_TOOL: string = 'mcp__sentinel-swarm__open_panel'
 
 export async function readJson($: EngineInterface, path: string): Promise<unknown> {
   try {
@@ -287,31 +284,6 @@ export async function openMessages($: EngineInterface): Promise<void> {
   } catch {
     $.ui.toast('Could not open Messages: agent tabs is not available')
   }
-}
-
-export async function refreshSwarm($: EngineInterface): Promise<void> {
-  const tools = await $.tool.list().catch(() => [])
-  let state: IndexSwarm = null
-  if (tools.some(t => t.name === SWARM_STATUS_TOOL)) {
-    try {
-      // sentinel-swarm registers its tools at runtime, so the generated types don't list them.
-      state = parseSwarmStatus(await $.tool.call({ tool: SWARM_STATUS_TOOL, repo: await $.session.cwd() } as ToolCallArgs))
-    } catch {
-      state = { state: 'idle', open: 0, agents: [] }
-    }
-  }
-  if (!same(state, await read($, swarm))) await update($, swarm, () => state)
-}
-
-export async function openSwarm($: EngineInterface): Promise<void> {
-  let failed: boolean
-  try {
-    const result = await $.tool.call({ tool: SWARM_PANEL_TOOL, repo: await $.session.cwd() } as ToolCallArgs)
-    failed = result.isError === true || typeof result.deny === 'string'
-  } catch {
-    failed = true
-  }
-  if (failed) $.ui.toast('Could not open the swarm panel: sentinel-swarm is not available')
 }
 
 export async function attachClient($: EngineInterface, clientId: string, surface: string): Promise<void> {

@@ -22,7 +22,7 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     files.
   - `hooks/repo.ts` — git snapshots, pull requests, worktrees, device repos, and the
     polls that keep them current.
-  - `hooks/host.ts` — session and IDE info, agent colours, agent tabs, sentinel-swarm,
+  - `hooks/host.ts` — session and IDE info, agent colours, agent tabs,
     and opening URLs and folders.
   - `hooks/tasks.ts` — reads the session's task list folder (`<config>/tasks/<list id>`)
     into the `tasks` atom, and opens the Task List.
@@ -46,7 +46,7 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
   - `agents.ts` — agent file frontmatter and the theme key of an agent colour.
   - `tasks.ts` — a task file's parser, the task count summary, and the active task's line.
   - `taskpane.ts` — the Task List pane's cards, tabs, search filter, task marks, head line,
-    the swarm labels and run groups, and the stale list rule.
+    and the stale list rule.
   - `charts.ts` — braille line charts and block bar charts as row items.
   - `ledger.ts` — a day's usage entry, its split by agent, model and effort, and the usage summary.
   - `share.ts` — the per-session usage files' format, their split by month, a passed month's totals, and

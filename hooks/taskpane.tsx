@@ -16,9 +16,7 @@ import {
   cardHeadParts,
   cutLine,
   filterCards,
-  groupSwarm,
   isCompleted,
-  labelSwarm,
   splitTabs,
   staleLists,
   taskMark,
@@ -33,7 +31,6 @@ const taskPaneTab = atom({ plugin: 'the-index', key: 'taskPaneTab' } as const, '
 const taskPaneExpanded = atom({ plugin: 'the-index', key: 'taskPaneExpanded' } as const, [])
 const taskPaneQuery = atom({ plugin: 'the-index', key: 'taskPaneQuery' } as const, '')
 const taskCards = atom({ plugin: 'the-index', key: 'taskCards' } as const, [])
-const swarm = atom({ plugin: 'the-index', key: 'swarm' } as const, null)
 
 const PANE_COLUMNS = 64
 const PANE_ROWS = 24
@@ -175,17 +172,14 @@ export async function renderTaskPane($: EngineInterface, e: RenderInput<'Pane'>,
   if (!Client) return null
   const { Box, Text } = table
   const Input = 'Input' in table ? table.Input : undefined
-  const [tab, expanded, query, stored, swarmStatus] = await Promise.all([
+  const [tab, expanded, query, cards] = await Promise.all([
     read($, taskPaneTab),
     read($, taskPaneExpanded),
     read($, taskPaneQuery),
     read($, taskCards),
-    read($, swarm),
   ])
-  const cards = labelSwarm(stored, swarmStatus?.agents ?? [])
   const width = Math.max(MIN_WIDTH, e.props.bodyColumns) - PANE_PADDING
   const tabs = splitTabs(filterCards(cards, query))
-  const shown = groupSwarm(tabs[tab])
   const whole = new Map(cards.map(card => [card.listId, card]))
   const labelOf = (id: IndexTaskTab) => `${TASK_TABS.find(t => t.id === id)?.label ?? id} (${tabs[id].length})`
   const mark = { completed: cfg.colors.icons, in_progress: cfg.colors.session, pending: cfg.colors.model } as const
@@ -240,15 +234,7 @@ export async function renderTaskPane($: EngineInterface, e: RenderInput<'Pane'>,
         />
       ) : null}
       <Text> </Text>
-      {tabs[tab].length === 0 ? <Text color={cfg.colors.icons}>{empty}</Text> : shown.plain.map(drawCard)}
-      {shown.runs.map(run => (
-        <Box key={`run-${run.runId}`} flexDirection="column">
-          <Text color={cfg.colors.icons} bold>
-            {cutLine(`⌬ Swarm run ${run.runId}`, width)}
-          </Text>
-          {run.cards.map(drawCard)}
-        </Box>
-      ))}
+      {tabs[tab].length === 0 ? <Text color={cfg.colors.icons}>{empty}</Text> : tabs[tab].map(drawCard)}
     </Box>
   )
 }

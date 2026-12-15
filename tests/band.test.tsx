@@ -868,7 +868,7 @@ test('a finished turn joins the saved history, and the Δ and Σ sections open t
   ])
   const band = await $.ui.mount({ plugin: 'the-index', surface: 'terminal', component: 'AbovePrompt', props: props() })
   const chip = await band.find({ key: 'calls-chip' })
-  expect((chip?.props['props'] as { text: string }).text).toStartWith('Δ »2 ↑20k')
+  expect((chip?.props['props'] as { text: string }).text).toStartWith('»2 ↑20k')
   for (const [panel, first] of [
     ['calls', 'Last turn'],
     ['callLines', 'Last turn'],

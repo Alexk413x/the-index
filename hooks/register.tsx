@@ -6,7 +6,7 @@ import { EFFORTS } from './lib/panels'
 import { isUserPrompt, type DETAIL_PANE as PANE_ID } from './lib/detail'
 import { isTaskElement, type TASKS_PANE as TASKS_PANE_ID } from './lib/taskpane'
 import { renderBand } from './band'
-import { attachClient, detachClient, loadHarnesses, notePromptTitle, refreshHost, refreshHostAfterClear, refreshLinkUntilLinked, refreshSwarm } from './host'
+import { attachClient, detachClient, loadHarnesses, notePromptTitle, refreshHost, refreshHostAfterClear, refreshLinkUntilLinked } from './host'
 import { countPrompt, detailClosed, onPaneMessage, renderDetail } from './pane'
 import { forgetPrs, pollRepo, refreshDevice, refreshGit, refreshGitSoon, refreshWorktrees, refreshWorktreesSoon, resolveGitDirs, stampRepo } from './repo'
 import { refreshTasks } from './tasks'
@@ -62,7 +62,6 @@ export const register: Register = (on, options) => {
       seedLedgerCost($),
       refreshCompactThreshold($),
       $.session.usage().then(u => recordUsage($, u, false)),
-      refreshSwarm($),
       refreshTasks($),
     ])
     hostAt = await $.clock.now()
@@ -86,7 +85,6 @@ export const register: Register = (on, options) => {
       refreshGitSoon($)
       void refreshDevice($)
       void refreshLinkUntilLinked($)
-      void refreshSwarm($)
     })
     $.clock.every(GIT_FULL_EVERY_MS, () => {
       refreshWorktreesSoon($)

@@ -37,7 +37,6 @@ const turnWeek = atom({ plugin: 'the-index', key: 'turnWeek' } as const, null)
 const basePrs = atom({ plugin: 'the-index', key: 'basePrs' } as const, [])
 const worktrees = atom({ plugin: 'the-index', key: 'worktrees' } as const, [])
 const deviceRepos = atom({ plugin: 'the-index', key: 'deviceRepos' } as const, [])
-const swarm = atom({ plugin: 'the-index', key: 'swarm' } as const, null)
 const tasks = atom({ plugin: 'the-index', key: 'tasks' } as const, null)
 
 const PIN_ON = '■'
@@ -63,7 +62,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
   if (!Client) return null
   const { Box, Text } = table
 
-  const [agentSteps, liveTurn, sums, measured, repo, hostInfo, , remotes, efforts, models, seen, pinnedList, slotOrder, hovering, harnessList, ultracodeOn, colorOf, limit, commits, branchLog, merged, prs, trees, device, series, swarmOn, taskList] =
+  const [agentSteps, liveTurn, sums, measured, repo, hostInfo, , remotes, efforts, models, seen, pinnedList, slotOrder, hovering, harnessList, ultracodeOn, colorOf, limit, commits, branchLog, merged, prs, trees, device, series, taskList] =
     await Promise.all([
       read($, agents),
       read($, turn),
@@ -90,7 +89,6 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
       read($, worktrees),
       read($, deviceRepos),
       read($, contextSeries),
-      read($, swarm),
       read($, tasks),
     ])
   // The logs and histories are large, and a draw re-runs when state it read changes, so a closed row's data is not read.
@@ -134,7 +132,6 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
       agentEfforts: efforts,
       agentModels: models,
       worktrees: deviceTotal(device),
-      swarm: swarmOn,
       tasks: taskList,
     },
     look,
@@ -254,7 +251,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
               />
             )
           }
-          if (first.menu === 'project' || first.menu === 'swarm') {
+          if (first.menu === 'project') {
             return (
               <Client
                 key={`${first.menu}-chip`}

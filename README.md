@@ -43,9 +43,7 @@ claude plugin install the-index@alexk413x
   **Active** and **Completed** tabs split the cards by whether every task is done. A card
   head shows the agent name, its in-progress and open counts and the active task. Click
   a head to list its tasks, marked ✓ done, ● in progress, ○ pending, ⊘ blocked. The
-  search field filters by agent, subagent, swarm role or task text. When sentinel-swarm
-  reports a run, the cards of its agents sit under a **⌬ Swarm run N** heading after the
-  other cards in each tab, each named by role and agent name.
+  search field filters by agent, subagent or task text.
 - **Worktrees.** When the session's repo has two or more git worktrees, such as ones
   Claude Code's agents create, the band shows ⑂ and the count, main worktree included,
   after the folder name. A folder that isn't a repo shows none. Hover it to list each
@@ -86,10 +84,6 @@ claude plugin install the-index@alexk413x
   line 1 to open Codex, Antigravity CLI or another agent CLI in a new tab. The session
   table's first row also gets an **Open Messages** button that opens the Agent Tabs
   Messages pane.
-- **sentinel-swarm plugin:** when installed, line 1 shows a **⌬ SWARM** button after the
-  model and effort. It turns green while a swarm run is active in the session's repo, and
-  shows the number of open swarm tasks after it, as **⌬ SWARM 4**. Click it to open the
-  swarm side panel. The Task List pane groups the task lists of the swarm's agents by run.
 - **`gh` CLI:** when installed, the band shows your open PRs and charts merged PRs.
 
 ## What it runs, reads and writes
@@ -132,9 +126,7 @@ collects no telemetry.
     an unfinished task, a task file it cannot read, or a list that belongs to a session in
     the session registry.
 - **Calls:** the ide-agent-tabs plugin's tools, when installed, to list agent CLIs and
-  open one in a new tab, and to open the Agent Tabs Messages pane; and the
-  sentinel-swarm plugin's tools, when installed, every 60 seconds to check for a swarm
-  run in the session folder and count its open tasks, and to open its panel when you click the swarm button.
+  open one in a new tab, and to open the Agent Tabs Messages pane.
 - **Changes:** the prompt draft, only when you click `ultracode`, to add or remove that
   word.
 

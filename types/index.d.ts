@@ -136,7 +136,6 @@ export type IndexTaskCard = {
   listId: string
   name: string
   live: boolean
-  runId?: number
   open: number
   inProgress: number
   done: number
@@ -147,10 +146,6 @@ export type IndexTaskCard = {
 export type IndexTaskTab = 'active' | 'completed'
 
 export type IndexHarness = { name: string; label: string }
-
-export type IndexSwarmAgent = { sessionId: string; name: string; role: string; runId: number; ended: boolean }
-
-export type IndexSwarm = { state: 'idle' | 'running'; open: number; agents: IndexSwarmAgent[] } | null
 
 export type IndexCallPoint = {
   at: number
@@ -363,7 +358,6 @@ declare module 'claude-code' {
       basePrs: readonly IndexPullRequest[]
       worktrees: readonly IndexWorktree[]
       deviceRepos: readonly IndexDeviceRepo[]
-      swarm: IndexSwarm | null
       tasks: IndexTaskList | null
       taskPaneOpen: boolean
       taskPaneTab: IndexTaskTab

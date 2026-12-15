@@ -5,7 +5,7 @@ import type { IndexEffort, IndexPanel } from '../types'
 import { MAIN, MODEL_FAMILIES, learnModels, modelLabel } from './lib/format'
 import { CONTEXT_PICK, COPY_PICK, DETAIL_PICK, EFFORTS, FOLDER_PICK, MESSAGES_PICK, PANELS, TASKS_PICK, knownModels, savedEffortFor, sessionCopyText, worktreePaths } from './lib/panels'
 import { isRecord, samePath } from './lib/git'
-import { openFolder, openHarness, openMessages, openSwarm, openUrl, refreshSessionRow } from './host'
+import { openFolder, openHarness, openMessages, openUrl, refreshSessionRow } from './host'
 import { refreshDevice, refreshWorktreesSoon } from './repo'
 import { showDetailTab, toggleDetail } from './pane'
 import { openTaskList } from './tasks'
@@ -251,10 +251,6 @@ export async function onBandMessage($: EngineInterface, e: UiMessageArgument): P
   const data = isRecord(e.data) ? e.data : {}
   if (e.element === 'project-chip') {
     if (data['press'] === true) await openFolder($)
-    return {}
-  }
-  if (e.element === 'swarm-chip') {
-    if (data['press'] === true) await openSwarm($)
     return {}
   }
   const panel = PANELS.find(p => e.element.startsWith(`${p}-`))
