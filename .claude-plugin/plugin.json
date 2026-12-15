@@ -124,7 +124,7 @@
     "show_worktrees": {
       "type": "boolean",
       "title": "Show: Worktree count",
-      "description": "Draw the count of the session repo's extra git worktrees, when there is at least one.",
+      "description": "Draw the count of the session repo's git worktrees, main included, when there are two or more.",
       "default": true
     },
     "show_commit_diff": {

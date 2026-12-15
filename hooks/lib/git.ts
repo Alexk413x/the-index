@@ -328,7 +328,7 @@ export function assembleRepos(reads: readonly RepoRead[], sessionCommonDir: stri
 }
 
 export function deviceTotal(repos: readonly IndexDeviceRepo[]): number {
-  return repos.reduce((sum, r) => sum + r.trees.length, 0)
+  return repos.reduce((sum, r) => sum + r.trees.length + 1, 0)
 }
 
 export function worktreeGitDir(path: string, dotGit: string | null): string {

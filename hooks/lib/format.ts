@@ -566,7 +566,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
   if (cfg.show.project && host?.project) {
     line3.push([icon(SYM_FOLDER), sp, { text: host.project, color: c.project, menu: 'project' }])
   }
-  if (cfg.show.worktrees && (snap.worktrees ?? 0) > 0) {
+  if (cfg.show.worktrees && (snap.worktrees ?? 0) > 1) {
     line3.push(withMenu([icon(SYM_WT), sp, seg(String(snap.worktrees), c.branch)], 'worktrees'))
   }
   const git = snap.git

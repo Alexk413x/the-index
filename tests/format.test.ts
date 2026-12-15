@@ -535,11 +535,11 @@ describe('worktrees', () => {
   const repo = { ...emptyGit(''), branch: 'main' }
   const host = { sessionName: '', bridged: false, ide: '', agent: '', project: 'app' }
 
-  test('the device-wide count of extra worktrees follows the folder', () => {
+  test('the worktree count follows the folder', () => {
     const lines = buildLines(snapshot({ git: repo, host, worktrees: 3 }), readConfig({}))
     expect(lineText(lines[lines.length - 1] ?? [])).toBe('□ app | ⑂ 3 | ⎇ main ◻ 0 0 0 ≡ +0 -0')
-    const one = buildLines(snapshot({ git: repo, host, worktrees: 1 }), readConfig({}))
-    expect(lineText(one[one.length - 1] ?? [])).toBe('□ app | ⑂ 1 | ⎇ main ◻ 0 0 0 ≡ +0 -0')
+    const two = buildLines(snapshot({ git: repo, host, worktrees: 2 }), readConfig({}))
+    expect(lineText(two[two.length - 1] ?? [])).toBe('□ app | ⑂ 2 | ⎇ main ◻ 0 0 0 ≡ +0 -0')
   })
 
   test('a folder that is not a git repo still draws its name and the count', () => {
@@ -547,8 +547,8 @@ describe('worktrees', () => {
     expect(lineText(lines[lines.length - 1] ?? [])).toBe('□ Plugins | ⑂ 4')
   })
 
-  test('no extra worktree on the device draws no count', () => {
-    for (const worktrees of [undefined, 0]) {
+  test('a repo with one worktree or none draws no count', () => {
+    for (const worktrees of [undefined, 0, 1]) {
       const lines = buildLines(snapshot({ git: repo, host, worktrees }), readConfig({}))
       expect(lineText(lines[lines.length - 1] ?? [])).toBe('□ app | ⎇ main ◻ 0 0 0 ≡ +0 -0')
     }

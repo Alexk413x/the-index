@@ -86,7 +86,7 @@ describe('filesystem worktree reader', () => {
       ['app', false],
     ])
     expect(repos[0]?.trees).toEqual([{ path: '/Users/me/src/lib-wt', name: 'lib-wt', branch: 'dev' }])
-    expect(deviceTotal(repos)).toBe(3)
+    expect(deviceTotal(repos)).toBe(5)
   })
 
   test('reading a repo runs no git: it only reads files under .git', async () => {

@@ -46,9 +46,10 @@ claude plugin install the-index@alexk413x
   search field filters by agent, subagent, swarm role or task text. When sentinel-swarm
   reports a run, the cards of its agents sit under a **⌬ Swarm run N** heading after the
   other cards in each tab, each named by role and agent name.
-- **Worktrees.** When the session's repo has extra git worktrees, such as the ones
-  Claude Code's agents create, the band shows ⑂ and their count after the folder name.
-  A folder that isn't a repo shows none. Hover it to list each worktree with its branch
+- **Worktrees.** When the session's repo has two or more git worktrees, such as ones
+  Claude Code's agents create, the band shows ⑂ and the count, main worktree included,
+  after the folder name. A folder that isn't a repo shows none. Hover it to list each
+  worktree with its branch
   diff and its diff against the base branch. Click a folder name to open it, or a pushed
   branch to view it on GitHub.
 - **Charts on hover.** Hover a section for a chart: context over time, daily usage,
@@ -156,8 +157,8 @@ Change settings in the `/config` menu. Every setting is optional.
   - Line 1: `show_remote`, `show_session`, `show_model`, `show_ide`, `show_cache`,
     `show_context`, `show_uptime`, `show_rate_limits`, `show_agent_view`.
   - Line 2: `show_calls` (the Δ turn), `show_totals` (the Σ session).
-  - Line 3: `show_project`, `show_worktrees` (the ⑂ count of extra git worktrees,
-    drawn when there is at least one), `show_commit_diff` (the branch), `show_pr_diff`
+  - Line 3: `show_project`, `show_worktrees` (the ⑂ count of git worktrees, main included,
+    drawn when there are two or more), `show_commit_diff` (the branch), `show_pr_diff`
     (the base branch).
 - **Colours** (hex values)
   - `color_primary`: the band's main colour, orange `#d75f00` by default.
