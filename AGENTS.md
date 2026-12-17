@@ -28,7 +28,7 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     into the `tasks` atom, and opens the Task List.
   - `hooks/taskpane.tsx` — the Task List pane: reads every list under `<config>/tasks` and
     the session registry, opens and closes the pane, handles its tab, card and search
-    input, draws it, and removes completed lists older than 30 days once an hour.
+    input, and draws it.
 - `hooks/lib/` — pure modules with no `$`:
   - `format.ts` — config, formatters, and `buildLines`, which builds the band.
   - `panels.ts` — the rows above the band (`panelLines`), their order, and which model
@@ -91,8 +91,16 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
   totals file reads back, and only once three more full months have passed.
 - State holds only what the band draws. Other sessions' turns stay in module memory:
   the band reads state on every draw.
-- The one write under `<config>/tasks` is `cleanTaskLists` in `hooks/taskpane.tsx`. It removes
-  a list folder only when every task parses and is completed, the newest task file is over
-  30 days old, and no session in the registry owns the list.
+- The plugin writes nothing under `<config>/tasks`. Task lists are history: never delete them.
 - Before committing, run `claude plugin test .`, `npx -p typescript@7 tsc -p .` and
   `claude plugin validate --strict .`. Local results are the gate.
+
+## Task state
+
+`plans/TASKS.md` is the task list for this repo, for any agent or CLI. Read it before you start. It has three sections, in order:
+
+- `## In progress`: one line per task, with the branch.
+- `## Planned`: ordered. Each line states the check that proves it is done.
+- `## Done`: newest first. Each line has the date and time, the commit or PR, and the evidence.
+
+Update it in the same commit as the work. Do not re-verify a Done item unless its code changed. When you find work outside your task, add it to Planned and do it in its own PR.

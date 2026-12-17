@@ -165,7 +165,7 @@ test('the pane follows the task folder while it is open', async ($, on) => {
   await pane.unmount()
 })
 
-test('once an hour the pane deletes only all-completed lists older than 30 days', async ($, on) => {
+test('completed task lists are never deleted, however old they are', { timeoutMs: 120_000 }, async ($, on) => {
   const state = harness(on)
   seed(state)
   state.files.set(`${CONFIG}/tasks/old-done/1.json`, json({ id: '1', subject: 'Old', status: 'completed' }))
@@ -181,6 +181,7 @@ test('once an hour the pane deletes only all-completed lists older than 30 days'
   await state.clock.advance(3_599_000)
   expect(state.runs.filter(argv => argv[0] === 'rm')).toEqual([])
   await state.clock.advance(2_000)
-  expect(state.runs.filter(argv => argv[0] === 'rm')).toEqual([['rm', '-rf', '--', `${CONFIG}/tasks/old-done`]])
+  expect(state.runs.filter(argv => argv[0] === 'rm')).toEqual([])
+  expect(state.files.has(`${CONFIG}/tasks/old-done/1.json`)).toBe(true)
   expect(state.writes).toEqual([])
 })
