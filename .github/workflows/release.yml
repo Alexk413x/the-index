@@ -44,7 +44,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B release
-          git rm -r -q AGENTS.md knowledge .githooks .github .gitattributes .claude tests tsconfig.json .gitignore
+          git rm -r -q AGENTS.md plans knowledge .githooks .github .gitattributes .claude tests tsconfig.json .gitignore
           tree=$(git write-tree)
           parent=""
           if git fetch -q origin +release:refs/remotes/origin/release; then parent="-p origin/release"; fi
