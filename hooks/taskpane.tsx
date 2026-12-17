@@ -18,12 +18,11 @@ import {
   filterCards,
   isCompleted,
   splitTabs,
-  staleLists,
   taskMark,
   type TaskListInput,
   type TaskSessionInput,
 } from './lib/taskpane'
-import { configDir, listNames, readJson, removeFolder } from './host'
+import { configDir, listNames, readJson } from './host'
 
 // The validator reads an atom only in the file that declares it, so each file declares the atoms it uses.
 const taskPaneOpen = atom({ plugin: 'the-index', key: 'taskPaneOpen' } as const, false)
@@ -36,7 +35,6 @@ const PANE_COLUMNS = 64
 const PANE_ROWS = 24
 const PANE_PADDING = 2
 const MIN_WIDTH = 20
-const FOLDER_NAME = /^[A-Za-z0-9][\w.-]*$/
 
 type ListRead = { lists: TaskListInput[]; unparsed: Set<string> }
 type FileEntry = { mtimeMs: number; size: number; task: IndexTask | null }
@@ -144,26 +142,6 @@ export async function onTaskPaneMessage($: EngineInterface, e: UiMessageArgument
     await update($, taskPaneExpanded, prev => (prev.includes(id) ? prev.filter(k => k !== id) : [...prev, id]))
   }
   return {}
-}
-
-export async function cleanTaskLists($: EngineInterface): Promise<void> {
-  const dir = await configDir($)
-  const [{ lists, unparsed }, sessions, own, shared, now] = await Promise.all([
-    readLists($, dir),
-    readSessions($, dir),
-    $.session.id(),
-    $.env.get('CLAUDE_CODE_TASK_LIST_ID'),
-    $.clock.now(),
-  ])
-  const kept = new Set([own, shared ?? '', ...sessions.map(s => s.sessionId)])
-  const stale = staleLists(
-    lists.filter(list => !unparsed.has(list.listId) && !kept.has(list.listId)),
-    now,
-  )
-  for (const id of stale) {
-    if (!FOLDER_NAME.test(id)) continue
-    if (await removeFolder($, `${dir}/tasks/${id}`)) fileCache.clear()
-  }
 }
 
 export async function renderTaskPane($: EngineInterface, e: RenderInput<'Pane'>, cfg: Config): Promise<RenderElement | null> {

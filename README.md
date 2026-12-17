@@ -120,11 +120,7 @@ collects no telemetry.
     that has passed. It removes a month's folder after three more full months;
   - `claude-statusline-ratelimits.json` in the temp folder, shared with other sessions;
   - `the-index/limit-resets.json` in your Claude config folder, shared with other
-    sessions, holding each limit window's last reading and its count of early resets;
-  - once an hour, it removes the task list folders in `~/.claude/tasks` whose tasks are all
-    completed and whose newest task file is over 30 days old. It never removes a list with
-    an unfinished task, a task file it cannot read, or a list that belongs to a session in
-    the session registry.
+    sessions, holding each limit window's last reading and its count of early resets.
 - **Calls:** the ide-agent-tabs plugin's tools, when installed, to list agent CLIs and
   open one in a new tab, and to open the Agent Tabs Messages pane.
 - **Changes:** the prompt draft, only when you click `ultracode`, to add or remove that

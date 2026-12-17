@@ -15,7 +15,6 @@ export const TASK_TABS: readonly { id: IndexTaskTab; label: string }[] = [
   { id: 'completed', label: 'Completed' },
 ]
 
-const DAY_MS = 86_400_000
 const SHORT_ID = 8
 
 export function isTaskElement(element: string): boolean {
@@ -81,10 +80,6 @@ export function filterCards(cards: readonly TaskCard[], query: string): TaskCard
     })
     return groups.length > 0 ? [{ ...card, groups }] : []
   })
-}
-
-export function staleLists(lists: readonly TaskListInput[], now: number, maxAgeMs = 30 * DAY_MS): string[] {
-  return lists.filter(list => list.tasks.length > 0 && list.tasks.every(t => t.status === 'completed') && now - list.mtimeMs > maxAgeMs).map(list => list.listId)
 }
 
 export function blockedIds(card: TaskCard): Set<string> {

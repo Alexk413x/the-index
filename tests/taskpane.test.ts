@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { IndexTask } from '../types'
-import { blockedIds, buildCards, cardHeadParts, filterCards, splitTabs, staleLists, taskMark } from '../hooks/lib/taskpane'
+import { blockedIds, buildCards, cardHeadParts, filterCards, splitTabs, taskMark } from '../hooks/lib/taskpane'
 
-const DAY = 86_400_000
 const NOW = 1_800_000_000_000
 
 function task(id: string, status: IndexTask['status'], over: Partial<IndexTask> = {}): IndexTask {
@@ -119,38 +118,6 @@ describe('filterCards', () => {
   test('matches an active form and drops cards with no match', () => {
     expect(filterCards(cards, 'doing two')[0]?.groups.flatMap(g => g.tasks).map(t => t.id)).toEqual(['2'])
     expect(filterCards(cards, 'no such text')).toEqual([])
-  })
-})
-
-describe('staleLists', () => {
-  const done = [task('1', 'completed')]
-
-  test('returns an all-completed list older than 30 days', () => {
-    expect(staleLists([{ listId: 'old', mtimeMs: NOW - 31 * DAY, tasks: done }], NOW)).toEqual(['old'])
-  })
-
-  test('never returns a list with a pending or in-progress task, however old', () => {
-    const lists = [
-      { listId: 'pending', mtimeMs: 0, tasks: [task('1', 'completed'), task('2', 'pending')] },
-      { listId: 'busy', mtimeMs: 0, tasks: [task('1', 'in_progress')] },
-    ]
-    expect(staleLists(lists, NOW)).toEqual([])
-  })
-
-  test('keeps a completed list 29 days old and a list with no tasks', () => {
-    expect(
-      staleLists(
-        [
-          { listId: 'recent', mtimeMs: NOW - 29 * DAY, tasks: done },
-          { listId: 'empty', mtimeMs: 0, tasks: [] },
-        ],
-        NOW,
-      ),
-    ).toEqual([])
-  })
-
-  test('takes the age limit as a parameter', () => {
-    expect(staleLists([{ listId: 'a', mtimeMs: NOW - 2 * DAY, tasks: done }], NOW, DAY)).toEqual(['a'])
   })
 })
 
