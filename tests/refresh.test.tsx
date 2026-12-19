@@ -10,6 +10,7 @@ type Repo = {
   behindAhead: string
   pushed: boolean
   pr: { number: number; url: string } | null
+  untracked: Record<string, number>
 }
 
 type Harness = {
@@ -24,7 +25,7 @@ type Harness = {
 }
 
 function harness(on: On): Harness {
-  const repo: Repo = { branch: 'feat/x', numstat: '1\t0\ta.ts', behindAhead: '0\t1', pushed: true, pr: null }
+  const repo: Repo = { branch: 'feat/x', numstat: '1\t0\ta.ts', behindAhead: '0\t1', pushed: true, pr: null, untracked: {} }
   const cwd = { value: REPO }
   const mtimes = new Map<string, number>()
   const runs: (readonly string[])[] = []
@@ -80,12 +81,14 @@ function harness(on: On): Harness {
           })
           await gate.waiting
         }
-        return ok(`# branch.oid abc\n# branch.head ${dir === REPO ? repo.branch : 'other/y'}\n1 .M N... 100644 100644 100644 a a a.ts`)
+        return ok(`# branch.oid abc\n# branch.head ${dir === REPO ? repo.branch : 'other/y'}\n1 .M N... 100644 100644 100644 a a a.ts${Object.keys(repo.untracked).map(path => `\n? ${path}`).join('')}`)
       } finally {
         statusNow -= 1
       }
     }
     if (argv.includes('config')) return ok('git@github.com:acme/app.git')
+    if (argv.includes('ls-files')) return ok(Object.keys(repo.untracked).map(path => `${path}\0`).join(''))
+    if (argv.includes('grep')) return ok(Object.entries(repo.untracked).map(([path, lines]) => `${path}\0${lines}`).join('\n'))
     if (argv.includes('for-each-ref')) return ok('refs/remotes/origin/main\t')
     if (argv.includes('--verify')) return repo.pushed ? ok('abc') : fail
     if (argv.includes('rev-list')) return ok(repo.behindAhead)
@@ -147,6 +150,15 @@ test('a commit made outside the session shows within one poll', async ($, on) =>
   h.touch(`${REPO}/.git/logs/HEAD`)
   await h.clock.advance(11_000)
   expect(await band($)).toContain('+7 -2')
+})
+
+test('lines in untracked files count as added lines', async ($, on) => {
+  const h = harness(on)
+  h.repo.untracked = { ' lead.ts': 50, 'new/b.ts': 20 }
+  await start($)
+  expect(await band($)).toContain('+71 -0')
+  expect(h.runs.find(argv => argv.includes('grep'))?.slice(-2)).toEqual([':(top,literal) lead.ts', ':(top,literal)new/b.ts'])
+  expect(h.runs.find(argv => argv.includes('status'))).toContain('--untracked-files=all')
 })
 
 test('a push made outside the session is noticed through the remote branch ref', async ($, on) => {
