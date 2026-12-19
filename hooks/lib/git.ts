@@ -127,6 +127,33 @@ export function emptyGit(remote: string): IndexGit {
   }
 }
 
+export const UNTRACKED_LIST_ARGS = ['ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ':/'] as const
+
+const COUNT_ARGS = ['grep', '--untracked', '-I', '-c', '--no-color', '-z', '-e', '', '--'] as const
+
+// Windows rejects a command line over 32767 characters.
+const ARGV_PATH_CHARS = 24_000
+
+export function untrackedCountArgs(list: string): string[][] {
+  const batches: string[][] = []
+  let size = ARGV_PATH_CHARS
+  for (const path of list.split('\0')) {
+    if (!path) continue
+    const spec = `:(top,literal)${path}`
+    if (size + spec.length >= ARGV_PATH_CHARS) {
+      batches.push([...COUNT_ARGS])
+      size = 0
+    }
+    batches[batches.length - 1]?.push(spec)
+    size += spec.length + 1
+  }
+  return batches
+}
+
+export function grepCountTotal(out: string): number {
+  return out.split('\n').reduce((sum, row) => sum + (parseInt(row.slice(row.lastIndexOf('\0') + 1), 10) || 0), 0)
+}
+
 export function applyStatus(snap: IndexGit, status: string): void {
   let oid = ''
   for (const line of status.split('\n')) {
