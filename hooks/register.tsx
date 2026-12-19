@@ -217,7 +217,7 @@ export const register: Register = (on, options) => {
       await recordCall($, cfg, e, result, start)
       return result
     } finally {
-      endCall(start)
+      endCall(step.sent)
     }
   })
 

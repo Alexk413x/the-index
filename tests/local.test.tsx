@@ -56,6 +56,7 @@ type World = {
   clock: MockClock
   model: string
   cost: number
+  agentCost: number
   platform: string
   baseUrl: string | undefined
   ps: string | null
@@ -67,6 +68,7 @@ type World = {
   asked: { authorize: number }
   answered: string | undefined
   held: Map<string, Promise<void>>
+  unread: Map<string, Promise<void>>
 }
 
 function world(on: On, over: Partial<World> = {}): World {
@@ -74,6 +76,7 @@ function world(on: On, over: Partial<World> = {}): World {
     clock: mock.clock(on, { now: START }),
     model: QWEN,
     cost: 0.25,
+    agentCost: 0,
     platform: 'macos',
     baseUrl: LOOPBACK,
     ps: LOCAL_PS,
@@ -85,6 +88,7 @@ function world(on: On, over: Partial<World> = {}): World {
     asked: { authorize: 0 },
     answered: undefined,
     held: new Map(),
+    unread: new Map(),
     ...over,
   }
   const slash = (e: unknown) => String((e as { path?: string }).path).replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
@@ -111,7 +115,7 @@ function world(on: On, over: Partial<World> = {}): World {
   on('session.measure', () => ({ changed: [] }))
   on('classic.PostModelSwitch', () => ({}))
   on('turn.complete', () => ({ text: '' }))
-  on('agent.list', () => ({ value: [{ id: 'a1', description: 'Scan', type: 'Explore', status: 'running' }] as never }))
+  on('agent.list', () => ({ value: [{ id: 'a1', description: 'Scan', type: 'Explore', status: 'running', cost: { usd: w.agentCost } }] as never }))
   on('process.run', ($, e) => {
     const { argv } = e as { argv: readonly string[] }
     w.runs.push(argv)
@@ -136,6 +140,8 @@ function world(on: On, over: Partial<World> = {}): World {
   on('turn.step', async function* ($, e) {
     await w.held.get(e.turnId)
     w.cost += 3
+    if (e.agentId !== undefined) w.agentCost += 3
+    await w.unread.get(e.turnId)
     return {
       turnId: e.turnId,
       index: e.index,
@@ -221,9 +227,9 @@ async function complete($: Engine, turnId: string) {
   await $.turn.complete({ turnId, answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
 }
 
-function hold(w: World, turnId: string): () => void {
+function hold(w: World, turnId: string, held = w.held): () => void {
   let release = () => {}
-  w.held.set(turnId, new Promise<void>(done => (release = done)))
+  held.set(turnId, new Promise<void>(done => (release = done)))
   return release
 }
 
@@ -629,4 +635,22 @@ test('a local subagent running beside the main loop takes no Claude cost', async
     ['Explore', 0.6, true],
   ])
   expect(await band($)).toContain('$8.25')
+})
+
+test('a call started after a local call was priced but not yet read takes none of its cost', async ($, on) => {
+  const w = world(on, { model: OPUS })
+  await start($, w)
+  await step($, OPUS, 'a')
+  const release = hold(w, 'b', w.unread)
+  const local = step($, QWEN, 'b', 'a1')
+  await w.clock.advance(1)
+  await step($, OPUS, 'c')
+  release()
+  await local
+  await measure($, w)
+  expect((await savedParts($, w)).map(([agent, , cost, estimated]) => [agent, cost, estimated])).toEqual([
+    ['main', 6, false],
+    ['Explore', 0.6, true],
+  ])
+  expect(await band($)).toContain('$6.25')
 })
