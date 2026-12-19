@@ -4,6 +4,7 @@
 
 ## Planned
 
+- Count staged files' lines in a repo with no commits, where `git diff HEAD` fails and the band shows 0. Check: a test with a status of `# branch.oid (initial)` and a staged file shows its line count.
 - Remove the `cleanTaskLists` rule from `.claude/CLAUDE.md`; `AGENTS.md` says task lists are never deleted. Check: both files state the same rule and match `hooks/taskpane.tsx`.
 
 ## Done
