@@ -654,3 +654,13 @@ test('a call started after a local call was priced but not yet read takes none o
   ])
   expect(await band($)).toContain('$6.25')
 })
+
+test("a Claude turn's cost leaves out what the engine charged its local subagent", async ($, on) => {
+  const w = world(on, { model: OPUS })
+  await start($, w)
+  await step($, OPUS, 't')
+  await step($, QWEN, 't', 'a1')
+  await step($, OPUS, 't')
+  await measure($, w)
+  expect(await band($)).toContain('◷ 0ms $6.00')
+})
