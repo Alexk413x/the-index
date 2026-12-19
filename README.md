@@ -5,7 +5,7 @@ close you are to a limit, and where your code stands, without leaving the prompt
 
 ```
 ● peer | Claude Opus 5.5 high | VS Code | ☼ 50m 💥💥 ◑ 45% 1h2m ◈ 12% 3d4h ⧈ 61% 3d4h
-Δ »3 ↑50k ⤒1.5k ⤓48k ↓800 ↯200 ⌖96% ≡+3 -1 ◷ 4.0s $0.12 | Σ ◦2 »5 ↑100k ⤒20k ⤓80k ↓3.0k ↯75 ⌖79% 90% ≡+40 -7 ◷ 1m5s $1.50
+Δ »3 ↑50k ⤒1.5k ⤓48k ↓800 ↯200 ⊙96% ≡+3 -1 ◷ 4.0s $0.12 | Σ ◦2 »5 ↑100k ⤒20k ⤓80k ↓3.0k ↯75 ⊙79% 90% ≡+40 -7 ◷ 1m5s $1.50
 □ app | ⎇ feat/x ◻ 1 2 0 ≡ +10 -4 | ↑3 ↓0 ⎇ #42 origin/main ◻ 0 4 0 ≡ +50 -9
 ```
 
@@ -31,6 +31,8 @@ claude plugin install the-index@alexk413x
   so the band infers one when a window's reading drops by 5 points or more.
 - **Cost and token telemetry.** See what the last turn and the whole session cost in
   tokens, cache hits, speed and dollars, so expensive turns stand out.
+- **Local mode.** When a session runs on a local model, the band shows how busy the
+  machine is instead of the cache timer and rate limits. See [Local mode](#local-mode).
 - **Git state.** See what your next commit and your next PR hold, so you don't need to
   run `git status` or open GitHub.
 - **Tasks.** When the session's task list has open or in-progress tasks, their count
@@ -78,6 +80,35 @@ claude plugin install the-index@alexk413x
 - **Session title.** The session table's first row shows the session's title, the one
   Remote Control and the session list show.
 
+## Local mode
+
+A session is local when `ANTHROPIC_BASE_URL` points at a loopback, private or `.local`
+address and the session's model id does not contain `claude`, such as a model that LM
+Studio serves. Switch to a Claude model and the band returns to its usual form.
+
+```
+peer | Claude qwen4-35b-a3b high | 💥 ◑ 45% 1h2m | ▦ 94% · ▣ 7% · ▥ 59/64G
+```
+
+- `▦` is how busy the GPU is, `▣` how busy the CPU is, and `▥` the memory in use out of
+  the memory installed. The figures cover the whole machine, not this session alone.
+  On a machine with an NVIDIA card, `▦` also shows the card's memory, as in
+  `▦ 80% 14/16G`.
+- The band reads them about every 15 seconds. A figure it can't read shows as `░`.
+- When the model runs on another machine, through LM Studio's LM Link or a server
+  address that is not this machine, the band shows that machine's name and `░`.
+- Every dollar figure carries `≈` and is what the same API calls would cost on Claude at
+  list price: input, 5-minute cache write, cache read and output. Claude Code prices a
+  model it doesn't know at another model's rates, so the band ignores its figure.
+- The usage history keeps these estimates out of what you spent, and shows them as
+  `≈$X saved`. It classifies an entry by its model id, so local runs recorded before
+  local mode count as saved too, at the estimate Claude Code made then.
+- The band asks your Anthropic account for nothing.
+- Hover the hardware figures for the usage chart. Click to pin it.
+
+Local mode is tested on macOS with Apple silicon. The NVIDIA, Linux and Windows readings
+are tested against sample output only.
+
 ## Works with
 
 - **ide-agent-tabs plugin:** when installed, hover the harness name at the start of
@@ -99,6 +130,10 @@ collects no telemetry.
     skipped;
   - `gh` in the session folder, when installed, to look up pull requests on GitHub with
     your existing `gh` sign-in;
+  - in local mode only, about every 15 seconds: `ioreg`, `top`, `vm_stat` and `sysctl`
+    on macOS; `nvidia-smi` on Linux and Windows; `powershell` on Windows, for CPU and
+    memory; and `~/.lmstudio/bin/lms`, when installed, to find which machine holds the
+    model;
   - PowerShell's `Shell.Application`, `open` or `xdg-open`, only when you click the
     folder name, a worktree name or a GitHub button, to open that folder or `https://`
     link;
@@ -113,7 +148,9 @@ collects no telemetry.
   - the task lists (`~/.claude/tasks`), for the session's task count, every 5 seconds and
     after each task change, and for every list while the Task List pane is open;
   - agent files in `~/.claude/agents` and `.claude/agents`, for agent colours;
-  - your Claude Code settings, for the saved model and effort.
+  - your Claude Code settings, for the saved model and effort;
+  - the `ANTHROPIC_BASE_URL` variable, to tell a local session;
+  - in local mode on Linux, `/proc/stat` and `/proc/meminfo`.
 - **Writes:**
   - one file for each session and month in `the-index/usage/<month>/` in your Claude config folder, holding
     that session's tokens, cost and turns, and a file of day totals in `the-index/usage/totals/` for each month
@@ -132,7 +169,13 @@ Change settings in the `/config` menu. Every setting is optional.
 
 - **Look**
   - `dim`: dims every colour, from `0.1` to `1`. Default `0.95`.
-  - `glyphs`: the context circle style, `unicode` or `nerd` (needs a Nerd Font).
+- **Local mode**
+  - `local_mode`: `auto` (default) switches to local mode for a local session; `off`
+    never does.
+  - `local_price_tier`: the Claude list price a local call is estimated at, `opus`
+    (default, $4 input, $5 cache write, $0.20 cache read, $20 output per million tokens),
+    `sonnet` ($2, $2.50, $0.10, $10) or `haiku` ($0.10, $0.125, $0.01, $0.50, and
+    $0.50, $0.625, $0.05, $2.50 for a prompt over 100,000 tokens).
 - **Cache timer**
   - `cache_ttl`: the cache lifetime the countdown starts from, `1h` or `5m`.
 - **Account limits**
@@ -156,7 +199,8 @@ Change settings in the `/config` menu. Every setting is optional.
   - Other: `color_icons` for icons and separators, `color_rules` for the lines around
     open rows.
 
-A figure Claude Code doesn't report shows as `░`.
+A figure Claude Code doesn't report shows as `░`. `≈` marks an estimate of what a
+local model's calls would cost on Claude.
 
 ## Develop
 
