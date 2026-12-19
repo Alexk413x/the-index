@@ -5,6 +5,7 @@ import type { IndexAgentStep, IndexPanel } from '../types'
 import { EMPTY_TOTALS, MAIN, buildLines, cacheLeftMs, gitLinks, tint, type Config, type Seg, type ViewedAgent } from './lib/format'
 import { PANELS, ROW_GAP, currentChoices, knownModels, mainStep, panelLines, rowOrder } from './lib/panels'
 import { deviceTotal } from './lib/git'
+import { isLocalModel, sessionCostOf } from './lib/local'
 import { agentColorKey } from './lib/agents'
 
 // The validator reads an atom only in the file that declares it, so each file declares the atoms it uses.
@@ -38,6 +39,7 @@ const basePrs = atom({ plugin: 'the-index', key: 'basePrs' } as const, [])
 const worktrees = atom({ plugin: 'the-index', key: 'worktrees' } as const, [])
 const deviceRepos = atom({ plugin: 'the-index', key: 'deviceRepos' } as const, [])
 const tasks = atom({ plugin: 'the-index', key: 'tasks' } as const, null)
+const local = atom({ plugin: 'the-index', key: 'local' } as const, null)
 
 const PIN_ON = '■'
 const PIN_OFF = '□'
@@ -62,7 +64,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
   if (!Client) return null
   const { Box, Text } = table
 
-  const [agentSteps, liveTurn, sums, measured, repo, hostInfo, , remotes, efforts, models, seen, pinnedList, slotOrder, hovering, harnessList, ultracodeOn, colorOf, limit, commits, branchLog, merged, prs, trees, device, series, taskList] =
+  const [agentSteps, liveTurn, sums, measured, repo, hostInfo, , remotes, efforts, models, seen, pinnedList, slotOrder, hovering, harnessList, ultracodeOn, colorOf, limit, commits, branchLog, merged, prs, trees, device, series, taskList, server] =
     await Promise.all([
       read($, agents),
       read($, turn),
@@ -90,6 +92,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
       read($, deviceRepos),
       read($, contextSeries),
       read($, tasks),
+      read($, local),
     ])
   // The logs and histories are large, and a draw re-runs when state it read changes, so a closed row's data is not read.
   const isOpen = (panel: IndexPanel) => pinnedList.includes(panel) || hovering?.panel === panel
@@ -102,6 +105,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
   ])
   const [now, liveModel, settings] = await Promise.all([$.clock.now(), $.session.model(), $.settings.read()])
   const steps: Readonly<Record<string, IndexAgentStep>> = { ...agentSteps, [MAIN]: mainStep(liveModel, agentSteps[MAIN], settings) }
+  const onLocal = server && isLocalModel(steps[MAIN]?.model) ? server : null
 
   let viewed: ViewedAgent | undefined
   const agentId = e.props.view.agentId
@@ -133,6 +137,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
       agentModels: models,
       worktrees: deviceTotal(device),
       tasks: taskList,
+      local: onLocal,
     },
     look,
     viewed,
@@ -153,7 +158,8 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
     startedAt: measured?.startedAt ?? null,
     attached,
     turn: liveTurn,
-    sessionCostUsd: measured?.costUsd ?? null,
+    sessionCostUsd: sessionCostOf(sums, measured?.costUsd, !!onLocal),
+    local: !!onLocal,
     usage: summary,
     limits: measured,
     contextLog: contextPoints,
@@ -173,7 +179,7 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
     basePrs: prs,
     worktrees: trees.map(t => (t.current ? { ...t, git: repo } : t)),
     deviceRepos: device,
-    cacheLeftMs: cfg.show.cache ? cacheLeftMs(sums, cfg, now) : null,
+    cacheLeftMs: cfg.show.cache && !onLocal ? cacheLeftMs(sums, cfg, now) : null,
     now,
   }
   const isPinned = (panel: IndexPanel) => pinnedList.includes(panel)

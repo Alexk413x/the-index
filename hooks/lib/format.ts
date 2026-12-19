@@ -6,13 +6,16 @@ import type {
   IndexEffort,
   IndexGit,
   IndexHost,
+  IndexLocal,
   IndexPanel,
+  IndexPriceTier,
   IndexRateLimit,
   IndexTaskSummary,
   IndexTotals,
   IndexUsage,
 } from '../../types'
 import { isRecord } from './git'
+import { NO_HARDWARE, sessionCostOf } from './local'
 
 export const MAIN = 'main'
 
@@ -38,11 +41,9 @@ const SYM_FABLE = '◈'
 // Fable has a weekly limit of its own, so its week draws beside the 7-day window.
 export const OWN_WEEK_FAMILY = 'fable'
 const SYM_CTX = ['○', '◔', '◑', '◕', '●'] as const
-const NERD_CTX_EMPTY = 0xf0766
-const NERD_CTX_SLICE_1 = 0xf0a9e
 export const SYM_BR = '⎇'
 export const SYM_LINES = '≡'
-const SYM_HIT = '⌖'
+const SYM_HIT = '⊙'
 export const SYM_FILES = '◻'
 const SYM_AT = '◷ '
 const SYM_AHEAD = '↑'
@@ -55,6 +56,10 @@ export const SYM_WT = '⑂'
 const SYM_REMOTE_ON = '●'
 const SYM_REMOTE_OFF = '○'
 const SYM_AGENT = '⤷'
+const SYM_GPU = '▦'
+const SYM_CPU = '▣'
+const SYM_MEM = '▥'
+export const HARDWARE_LEGEND = `${SYM_GPU} GPU · ${SYM_CPU} CPU · ${SYM_MEM} memory`
 
 const SEGMENTS = [
   'remote',
@@ -103,8 +108,9 @@ type ColorName = keyof typeof COLOR_DEFAULTS
 export type Config = {
   dim: number
   cacheTtlMs: number
-  glyphs: 'unicode' | 'nerd'
   accountLimits: boolean
+  localMode: 'auto' | 'off'
+  priceTier: IndexPriceTier
   show: Readonly<Record<Segment, boolean>>
   colors: Readonly<Record<ColorName, string>>
   tinted: readonly ColorName[]
@@ -148,8 +154,10 @@ export function readConfig(options: PluginOptions): Config {
     }
   }
   const cacheTtlMs = options['cache_ttl'] === '5m' ? 300_000 : 3_600_000
-  const glyphs = options['glyphs'] === 'nerd' ? 'nerd' : 'unicode'
-  return { dim, cacheTtlMs, glyphs, accountLimits: options['account_limits'] !== false, show, colors, tinted }
+  const localMode = options['local_mode'] === 'off' ? 'off' : 'auto'
+  const tier = options['local_price_tier']
+  const priceTier = tier === 'sonnet' || tier === 'haiku' ? tier : 'opus'
+  return { dim, cacheTtlMs, accountLimits: options['account_limits'] !== false, localMode, priceTier, show, colors, tinted }
 }
 
 export function tint(cfg: Config, color: string | undefined): Config {
@@ -264,11 +272,7 @@ function hitPct(cacheRead: number, totalIn: number): number {
   return Math.max(0, Math.min(100, Math.floor((cacheRead / totalIn) * 100)))
 }
 
-export function contextGlyph(pct: number, glyphs: Config['glyphs']): string {
-  if (glyphs === 'nerd') {
-    const slice = Math.round(Math.max(0, Math.min(100, pct)) / 12.5)
-    return String.fromCodePoint(slice === 0 ? NERD_CTX_EMPTY : NERD_CTX_SLICE_1 + slice - 1)
-  }
+export function contextGlyph(pct: number): string {
   if (pct >= 90) return SYM_CTX[4]
   if (pct >= 60) return SYM_CTX[3]
   if (pct >= 40) return SYM_CTX[2]
@@ -330,6 +334,8 @@ export type Snapshot = {
   agentModels: Readonly<Record<string, string>>
   worktrees?: number
   tasks?: { listId: string; summary: IndexTaskSummary } | null
+  // Set only while the session runs on a local model.
+  local?: IndexLocal | null
 }
 
 export type ViewedAgent = {
@@ -357,6 +363,8 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
 
   const line1: Part[] = []
   const host = snap.host
+  const local = snap.local ?? null
+  const shownModel = (id: string) => (local ? (id.split('/').at(-1) ?? id) : modelLabel(id))
 
   const name: Seg[] = []
   if (cfg.show.remote && host?.bridged) {
@@ -382,14 +390,14 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
     const head: Seg[] = [icon(SYM_AGENT), sp, seg(viewed.type, c.model)]
     if (viewed.label) head.push(sp, seg(viewed.label, c.icons))
     const agentModel = snap.agentModels[viewed.id] ?? step?.model
-    head.push(sp, { text: agentModel ? modelLabel(agentModel) : SHADE.repeat(2), color: c.model, menu: 'model' })
+    head.push(sp, { text: agentModel ? shownModel(agentModel) : SHADE.repeat(2), color: c.model, menu: 'model' })
     const effort = effortLabel(snap.agentEfforts[viewed.id] ?? step?.effort)
     head.push(sp, { text: effort || SHADE.repeat(2), color: c.model, menu: 'effort' })
     head.push(sp, seg(viewed.status, statusColor))
     line1.push(head)
   } else if (cfg.show.model) {
     const main = snap.agents[MAIN]
-    const model = main?.model ? modelLabel(main.model) : 'Unknown'
+    const model = main?.model ? shownModel(main.model) : 'Unknown'
     const effort = effortLabel(main?.effort)
     const head: Seg[] = []
     if (host) head.push({ text: 'Claude', color: c.model, menu: 'harness' }, sp)
@@ -403,7 +411,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
 
   const gauges: Seg[][] = []
   const cache: Seg[] = []
-  if (cfg.show.cache) {
+  if (cfg.show.cache && !local) {
     const last = snap.totals.lastResponseAt
     if (last === null) {
       cache.push(icon(SYM_CACHE[0]), sp, seg(`${SHADE.repeat(2)}m`, c.good))
@@ -427,7 +435,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
   if (cfg.show.context) {
     const known = usage?.contextPercent !== null && usage?.contextPercent !== undefined
     const pct = known ? Math.trunc(usage.contextPercent as number) : 0
-    const glyph = contextGlyph(pct, cfg.glyphs)
+    const glyph = contextGlyph(pct)
     const compactions = usage?.compactions ?? 0
     if (compactions > 0) {
       if (compactions <= 3) ctx.push(seg(SYM_BOOM.repeat(compactions), c.high))
@@ -443,7 +451,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
   const window = cache.length && ctx.length ? [...cache, sp, ...ctx] : [...cache, ...ctx]
   if (window.length) gauges.push(withMenu(window, 'context'))
 
-  if (cfg.show.rate_limits) {
+  if (cfg.show.rate_limits && !local) {
     const live = (rl: IndexRateLimit | null | undefined): rl is IndexRateLimit => !!rl && !(rl.resetsAt && rl.resetsAt <= snap.now)
     const reading = (rl: IndexRateLimit, lead: Seg[]): Seg[] => {
       const p = Math.trunc(rl.usedPercentage)
@@ -469,9 +477,23 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
   }
   if (gauges.length) line1.push(joinWith(gauges, sp))
 
+  if (local) {
+    const hw = local.hardware ?? NO_HARDWARE
+    const percent = (value: number | null) =>
+      value === null ? seg(`${SHADE.repeat(2)}%`, c.icons) : seg(`${Math.round(value)}%`, ctxColor(value))
+    const gib = (bytes: number | null) => (bytes === null ? SHADE.repeat(2) : String(Math.round(bytes / 1024 ** 3)))
+    const memory = (used: number | null, total: number | null) =>
+      seg(`${gib(used)}/${gib(total)}G`, used === null || !total ? c.icons : ctxColor((used / total) * 100))
+    const gpu = [icon(SYM_GPU), sp, percent(hw.gpu), ...(local.unified ? [] : [sp, memory(hw.vramUsed, hw.vramTotal)])]
+    const readings = [gpu, [icon(SYM_CPU), sp, percent(hw.cpu)], [icon(SYM_MEM), sp, memory(hw.memUsed, hw.memTotal)]]
+    const stats = joinWith(readings, icon(' · '))
+    line1.push(withMenu(local.device ? [seg(local.device, c.model), sp, ...stats] : stats, 'usage'))
+  }
+
   const line2: Part[] = []
   const t = snap.totals
   const noData = t.requests === 0
+  const money = (isEstimate: boolean) => icon(isEstimate ? '≈$' : '$')
   if (cfg.show.calls) {
     const v = c.calls
     const turn = snap.turn
@@ -487,7 +509,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
         [icon(SYM_HIT), seg(`${SHADE.repeat(2)}%`, c.good)],
         [icon(SYM_LINES), seg(`+${SHADE.repeat(2)}`, c.good), sp, seg(`-${SHADE.repeat(2)}`, c.bad)],
         [icon(SYM_AT), seg(`${SHADE.repeat(2)}s`, v)],
-        [icon('$'), seg(`${SHADE}.${SHADE.repeat(2)}`, v)],
+        [money(!!local), seg(`${SHADE}.${SHADE.repeat(2)}`, v)],
       ]
     } else {
       const totalIn = turn.input + turn.cacheWrite + turn.cacheRead
@@ -506,7 +528,8 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
         [icon(SYM_HIT), seg(`${hit}%`, hitColor(hit))],
         [icon(SYM_LINES), seg(`+${turn.linesAdded}`, c.good), sp, seg(`-${turn.linesRemoved}`, c.bad)],
         [icon(SYM_AT), seg(fmtMs(turn.apiMs), v)],
-        [icon('$'), seg(turn.costUsd === null ? `${SHADE}.${SHADE.repeat(2)}` : fmtCost(turn.costUsd), v)],
+        // A local session shows no cost the engine priced, such as a Claude turn from before the switch.
+        [money(!!local || !!turn.estimated), seg(turn.costUsd === null || (local && !turn.estimated) ? `${SHADE}.${SHADE.repeat(2)}` : fmtCost(turn.costUsd), v)],
       )
     }
     line2.push(halves(icon(SYM_CALL), bits, 'calls', 'callLines'))
@@ -527,14 +550,14 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
         [seg(`${SHADE.repeat(2)}%`, c.good)],
         [icon(SYM_LINES), seg(`+${SHADE.repeat(3)}`, c.good), sp, seg(`-${SHADE.repeat(3)}`, c.bad)],
         [icon(SYM_AT), seg(`${SHADE.repeat(2)}m${SHADE.repeat(2)}s`, v)],
-        [icon('$'), seg(`${SHADE}.${SHADE.repeat(2)}`, v)],
+        [money(!!local), seg(`${SHADE}.${SHADE.repeat(2)}`, v)],
       ]
     } else {
       const over = hitPct(t.cacheRead, t.input + t.cacheWrite + t.cacheRead)
       const recent =
         t.ewmaHit === null ? over : Math.max(0, Math.min(100, Math.floor(t.ewmaHit * 100)))
       const few = t.requests < 3
-      const cost = usage?.costUsd
+      const cost = sessionCostOf(t, usage?.costUsd, !!local)
       bits = [
         [icon(SYM_TURNS), seg(t.turns === undefined ? SHADE : String(t.turns), v)],
         [icon(SYM_CALLS), seg(String(t.requests), v)],
@@ -547,7 +570,7 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
         [seg(`${recent}%`, few ? c.icons : hitColor(recent))],
         [icon(SYM_LINES), seg(`+${t.linesAdded}`, c.good), sp, seg(`-${t.linesRemoved}`, c.bad)],
         [icon(SYM_AT), seg(fmtMs(t.apiMs), v)],
-        [icon('$'), seg(cost === null || cost === undefined ? `${SHADE}.${SHADE.repeat(2)}` : fmtCost(cost), v)],
+        [money(!!local), seg(cost === null ? `${SHADE}.${SHADE.repeat(2)}` : fmtCost(cost), v)],
       ]
     }
     line2.push(halves(icon(SYM_TOT), bits, 'totals', 'totalLines'))

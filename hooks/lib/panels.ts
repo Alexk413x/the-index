@@ -160,6 +160,7 @@ export type PanelView = {
   deviceRepos?: readonly IndexDeviceRepo[]
   cacheLeftMs: number | null
   now: number
+  local?: boolean
 }
 
 export function transcriptTitle(text: string): string {

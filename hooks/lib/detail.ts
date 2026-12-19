@@ -1,6 +1,7 @@
-import type { IndexAccountUsage, IndexCallPoint, IndexContextDetail, IndexContextPoint, IndexDetailTab, IndexSessionLog, IndexTurnRecord, IndexUsageLogMonth, IndexUsageSummary, IndexUsageLogSession } from '../../types'
+import type { IndexAccountUsage, IndexCallPoint, IndexContextDetail, IndexContextPoint, IndexDetailTab, IndexSessionLog, IndexTurnRecord, IndexUsageLogMonth, IndexUsagePart, IndexUsageSummary, IndexUsageLogSession } from '../../types'
 import { categoryLabel, fmtClock, fmtCost, fmtDur, fmtMs, fmtNum, fmtPercent, fmtStamp, modelLabel } from './format'
 import { MAIN_AGENT, dayKey } from './ledger'
+import { isLocalModel } from './local'
 import { SHARE_DIR } from './share'
 
 export type DetailRow = {
@@ -83,6 +84,11 @@ function share(value: number, whole: number): number | null {
 
 function money(usd: number | null): string {
   return usd === null ? '░' : `$${fmtCost(usd)}`
+}
+
+// A local model's cost is what its calls would cost on Claude, so it is marked as an estimate.
+function estimate(usd: number | null, isEstimate: boolean): string {
+  return isEstimate && usd !== null ? `≈${money(usd)}` : money(usd)
 }
 
 function baseName(path: string): string {
@@ -284,7 +290,7 @@ function turnCells(turns: readonly IndexTurnRecord[]): string[] {
     fmtNum(sum(turns, t => t.input)),
     fmtNum(sum(turns, t => t.output)),
     lineChanges(sum(turns, t => t.linesAdded), sum(turns, t => t.linesRemoved)),
-    costs.length > 0 ? money(sum(costs, c => c)) : '░',
+    costs.length > 0 ? estimate(sum(costs, c => c), turns.some(t => t.costUsd !== null && isLocalModel(t.model))) : '░',
   ]
 }
 
@@ -339,7 +345,7 @@ function turnTable(label: string, turns: readonly IndexTurnRecord[], byTurn: Rea
             ...cells,
             depth: 3,
             under: [dayRow, groupRow, t.id],
-            cells: [fmtMs(c.apiMs), fmtNum(c.tokens), fmtNum(c.tokens - c.output), fmtNum(c.output), lineChanges(c.linesAdded, c.linesRemoved), money(c.costUsd)],
+            cells: [fmtMs(c.apiMs), fmtNum(c.tokens), fmtNum(c.tokens - c.output), fmtNum(c.output), lineChanges(c.linesAdded, c.linesRemoved), estimate(c.costUsd, isLocalModel(c.model))],
           })
         }
       }
@@ -371,9 +377,9 @@ function usageTotals(usage: IndexUsageSummary | null): DetailRow[] {
   const costs = days.flatMap(d => (d.costUsd === null ? [] : [d.costUsd]))
   const week = usage.week
   return [
-    ...(week ? [{ ...head(`Last ${week.days} days`, `${fmtNum(week.tokens)} · ${money(week.costUsd)}`), fixed: true }] : []),
-    { ...head(`Last ${usage.days.length} days`, `${fmtNum(sum(days, d => d.tokens))} · ${costs.length > 0 ? money(sum(costs, c => c)) : '░'}`), fixed: true },
-    ...(usage.since ? [{ ...head(`All time since ${usage.since}`, `${fmtNum(usage.allTokens)} · ${money(usage.allCostUsd)}`), fixed: true }] : []),
+    ...(week ? [{ ...head(`Last ${week.days} days`, spent(week)), fixed: true }] : []),
+    { ...head(`Last ${usage.days.length} days`, spent({ tokens: sum(days, d => d.tokens), costUsd: costs.length > 0 ? sum(costs, c => c) : null, savedUsd: sum(days, d => d.savedUsd ?? 0) })), fixed: true },
+    ...(usage.since ? [{ ...head(`All time since ${usage.since}`, spent({ tokens: usage.allTokens, costUsd: usage.allCostUsd, savedUsd: usage.allSavedUsd ?? 0 })), fixed: true }] : []),
     note(''),
   ]
 }
@@ -406,8 +412,12 @@ function accountRows(account: IndexAccountUsage | null, now: number): DetailRow[
   return rows
 }
 
-function spent(t: { tokens: number; costUsd: number | null }): string {
-  return `${fmtNum(t.tokens)} · ${money(t.costUsd)}`
+function savedText(usd: number): string {
+  return `≈$${fmtCost(usd)} saved`
+}
+
+function spent(t: { tokens: number; costUsd: number | null; savedUsd?: number }): string {
+  return [fmtNum(t.tokens), money(t.costUsd), ...(t.savedUsd ? [savedText(t.savedUsd)] : [])].join(' · ')
 }
 
 // One row for each agent, model and effort level used together. An entry with no split has one row naming its
@@ -418,7 +428,8 @@ function partRows(day: IndexUsageLogSession): DetailRow[] {
     const names = [day.agents.map(a => a.name).join(', '), day.models.map(m => modelLabel(m.name)).join(', ')].filter(Boolean)
     return names.length > 0 ? [item([...names, ...prompts(day.turns)].join(' · '), spent(day), share(day.tokens, day.tokens))] : []
   }
-  return day.parts.map(p => item([p.agent, modelLabel(p.model), p.effort, ...prompts(p.turns)].filter(Boolean).join(' · '), spent(p), share(p.tokens, day.tokens)))
+  const cost = (p: IndexUsagePart) => (isLocalModel(p.model) && p.costUsd !== null ? `${fmtNum(p.tokens)} · ${savedText(p.costUsd)}` : spent(p))
+  return day.parts.map(p => item([p.agent, modelLabel(p.model), p.effort, ...prompts(p.turns)].filter(Boolean).join(' · '), cost(p), share(p.tokens, day.tokens)))
 }
 
 function logRows(logs: readonly IndexUsageLogMonth[]): DetailRow[] {
@@ -426,7 +437,8 @@ function logRows(logs: readonly IndexUsageLogMonth[]): DetailRow[] {
   for (const m of logs) {
     const tokens = sum(m.days, d => d.tokens)
     const costs = m.days.flatMap(d => (d.costUsd === null ? [] : [d.costUsd]))
-    rows.push({ ...head(monthName(m.month), spent({ tokens, costUsd: costs.length > 0 ? sum(costs, c => c) : null }), NO_TITLES), key: m.month, closed: true, bold: true })
+    const savedUsd = sum(m.days, d => d.savedUsd ?? 0)
+    rows.push({ ...head(monthName(m.month), spent({ tokens, costUsd: costs.length > 0 ? sum(costs, c => c) : null, savedUsd }), NO_TITLES), key: m.month, closed: true, bold: true })
     for (const d of m.days) {
       if (d.sessions.length === 0) {
         rows.push(item(d.date, spent(d), share(d.tokens, tokens)))

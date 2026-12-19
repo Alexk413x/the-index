@@ -1,6 +1,7 @@
-import type { IndexPanel, IndexRateLimit } from '../../../types'
+import type { IndexPanel, IndexRateLimit, IndexTurnRecord } from '../../../types'
 import { barChart, bucketReadings, lineChart } from '../charts'
-import { OWN_WEEK_FAMILY, categoryLabel, fmtClock, fmtCost, fmtDur, fmtNum, fmtPercent, fmtStamp, fmtUntil, modelFamily, modelWindowLabel } from '../format'
+import { OWN_WEEK_FAMILY, categoryLabel, fmtClock, fmtCost, fmtDur, fmtNum, fmtPercent, fmtStamp, fmtUntil, HARDWARE_LEGEND, modelFamily, modelWindowLabel } from '../format'
+import { isLocalModel } from '../local'
 import type { PanelView, RowItem } from '../panels'
 import { sessionTotals, turnAverages, turnToRecord, type Averages, type SessionTotals } from '../turns'
 import { CHART_HEIGHT, CONTEXT_PICK, DETAIL_PICK, MIDDLE_WIDTH, ROW_GAP, TITLE_WIDTH, USAGE_DAYS } from './constants'
@@ -154,9 +155,11 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
   const { cfg } = view
   const { note } = kit
   const sid = view.host?.sessionId ?? ''
-  const history = view.turnHistory
+  // A local session shows no cost the engine priced for its Claude turns.
+  const shown = (t: IndexTurnRecord): IndexTurnRecord => (view.local && !isLocalModel(t.model) ? { ...t, costUsd: null, sessionCostUsd: null } : t)
+  const history = view.turnHistory.map(shown)
   const mine = history.filter(t => t.session === sid)
-  const live = view.turn ? turnToRecord(view.turn, sid, view.sessionCostUsd) : undefined
+  const live = view.turn ? shown(turnToRecord(view.turn, sid, view.sessionCostUsd)) : undefined
   const current = live ?? mine.at(-1)
   const sessionTurns = live && !mine.some(t => t.id === live.id) ? [...mine, live] : mine
   const icons = cfg.colors.icons
@@ -170,7 +173,8 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
     return (change < 0) === (better === 'lower') ? cfg.colors.good : cfg.colors.bad
   }
   type Metric = { name: string; values: (number | null)[]; show: (v: number) => string; better: 'lower' | 'higher' | null }
-  const money = (v: number) => `$${fmtCost(v)}`
+  const isEstimate = view.local || sessionTurns.some(t => t.costUsd !== null && isLocalModel(t.model))
+  const money = (v: number) => `${isEstimate ? '≈' : ''}$${fmtCost(v)}`
   const pct = (v: number) => `${Math.floor(v)}%`
   const whole = (v: number) => fmtNum(Math.round(v))
   const rate = (v: number) => (v < 10 ? v.toFixed(1) : fmtNum(Math.round(v)))
@@ -279,10 +283,11 @@ function usageLines(view: PanelView, kit: Kit): RowItem[][] {
   const usage = view.usage
   const days = usage?.days ?? []
   const values = usage ? days.map(d => (usage.since && d.date >= usage.since ? d.tokens : null)) : Array<null>(USAGE_DAYS).fill(null)
+  const saved = (usd: number | undefined) => (usd ? ` · ≈$${fmtCost(usd)} saved` : '')
   const tags = days.map((d, i) =>
     values[i] === null
       ? null
-      : { id: `usage-${d.date}`, detail: `${d.date} · ${fmtNum(d.tokens)} tokens${d.costUsd === null ? '' : ` · $${fmtCost(d.costUsd)}`}` },
+      : { id: `usage-${d.date}`, detail: `${d.date} · ${fmtNum(d.tokens)} tokens${d.costUsd === null ? '' : ` · $${fmtCost(d.costUsd)}`}${saved(d.savedUsd)}` },
   )
   const chart = barChart(values, Math.max(1, Math.floor(MIDDLE_WIDTH / USAGE_DAYS)), CHART_HEIGHT, tokensColor, cfg.colors.icons, tags)
   const notes: (RowItem | null)[] = Array.from({ length: CHART_HEIGHT }, () => null)
@@ -295,15 +300,16 @@ function usageLines(view: PanelView, kit: Kit): RowItem[][] {
     const money = (usd: number | null) => (usd === null ? LIMIT_UNKNOWN : `$${fmtCost(usd)}`)
     notes[0] = colored(`peak ${fmtNum(Math.max(0, ...known.map(d => d.tokens)))} a day`, tokensColor)
     notes[1] = colored(`today ${fmtNum(days[days.length - 1]?.tokens ?? 0)}`, tokensColor)
-    notes[2] = note(`${days.length} days ${fmtNum(monthTokens)} · ${money(monthCost)}`)
-    notes[3] = note(`all time ${fmtNum(usage.allTokens)} · ${money(usage.allCostUsd)}`)
+    const monthSaved = known.reduce((sum, d) => sum + (d.savedUsd ?? 0), 0)
+    notes[2] = note(`${days.length} days ${fmtNum(monthTokens)} · ${money(monthCost)}${saved(monthSaved)}`)
+    notes[3] = note(`all time ${fmtNum(usage.allTokens)} · ${money(usage.allCostUsd)}${saved(usage.allSavedUsd)}`)
     notes[CHART_HEIGHT - 1] = note(`since ${usage.since}`)
   }
   const details: RowItem = { text: 'Details', color: cfg.colors.branch, pick: DETAIL_PICK, pad: TITLE_WIDTH - 7, detail: 'click to open the full usage breakdown' }
   const lines = [
     ...chartRows('Usage', chart, notes),
     ...(usage?.since ? [[blankTitle(), { text: 'hover a day for its tokens', color: cfg.colors.icons, footer: true }]] : []),
-    ...limitLines(view, kit),
+    ...(view.local ? [[blankTitle(), { text: HARDWARE_LEGEND, color: cfg.colors.icons }]] : limitLines(view, kit)),
   ]
   const middle = Math.floor(lines.length / 2)
   const at = lines[middle]?.[0]?.text === '' ? middle : 1

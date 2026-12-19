@@ -1,6 +1,6 @@
 import type { IndexAgentTotal, IndexDayTotal, IndexUsagePart, IndexSessionLog, IndexTurnRecord, IndexUsageLogDay, IndexUsageLogMonth, IndexUsageLogSession } from '../../types'
 import { isRecord } from './git'
-import { dayKey, entryCost, parseEntry, type Ledger, type LedgerEntry, modelOf } from './ledger'
+import { dayKey, entrySplit, parseEntry, savedField, type Ledger, type LedgerEntry, modelOf } from './ledger'
 import { parseTurns } from './turns'
 
 const VERSION = 1
@@ -105,12 +105,14 @@ export function monthTotal(files: readonly SessionFile[]): IndexDayTotal[] {
     .map(date => {
       let tokens = 0
       let costUsd: number | null = null
+      let savedUsd = 0
       for (const entry of Object.values(ledger[date] ?? {})) {
         tokens += entry.tokens
-        const cost = entryCost(entry)
-        if (cost !== null) costUsd = (costUsd ?? 0) + cost
+        const split = entrySplit(entry)
+        savedUsd += split.savedUsd
+        if (split.costUsd !== null) costUsd = (costUsd ?? 0) + split.costUsd
       }
-      return { date, tokens, costUsd }
+      return { date, tokens, costUsd, ...savedField(savedUsd) }
     })
 }
 
@@ -141,6 +143,7 @@ function dayTotal(date: string, sessions: readonly IndexUsageLogSession[]): Inde
     date,
     tokens: sessions.reduce((sum, s) => sum + s.tokens, 0),
     costUsd: costs.length ? costs.reduce((sum, c) => sum + c, 0) : null,
+    ...savedField(sessions.reduce((sum, s) => sum + (s.savedUsd ?? 0), 0)),
     sessions: [...sessions].sort((a, b) => b.tokens - a.tokens),
   }
 }
@@ -150,11 +153,13 @@ export function usageLogOf(files: readonly SessionFile[], closed: Readonly<Recor
   const byDay = new Map<string, IndexUsageLogSession[]>()
   for (const file of files) {
     for (const [date, e] of Object.entries(file.days)) {
+      const split = entrySplit(e)
       const session = {
         id: file.session,
         name: file.name,
         tokens: e.tokens,
-        costUsd: entryCost(e),
+        costUsd: split.costUsd,
+        ...savedField(split.savedUsd),
         agents: ranked(e.agents),
         models: rankedModels(e.models),
         parts: partsOf(e),
@@ -184,7 +189,9 @@ export function parseMonthTotal(data: unknown): IndexDayTotal[] | null {
   return data['days'].flatMap((d): IndexDayTotal[] => {
     if (!isRecord(d) || typeof d['date'] !== 'string' || typeof d['tokens'] !== 'number' || !Number.isFinite(d['tokens'])) return []
     const cost = d['costUsd']
-    return [{ date: d['date'], tokens: d['tokens'], costUsd: typeof cost === 'number' && Number.isFinite(cost) ? cost : null }]
+    const saved = d['savedUsd']
+    const savedUsd = typeof saved === 'number' && Number.isFinite(saved) ? saved : 0
+    return [{ date: d['date'], tokens: d['tokens'], costUsd: typeof cost === 'number' && Number.isFinite(cost) ? cost : null, ...savedField(savedUsd) }]
   })
 }
 

@@ -7,6 +7,8 @@ import { isUserPrompt, type DETAIL_PANE as PANE_ID } from './lib/detail'
 import { isTaskElement, type TASKS_PANE as TASKS_PANE_ID } from './lib/taskpane'
 import { renderBand } from './band'
 import { attachClient, detachClient, loadHarnesses, notePromptTitle, refreshHost, refreshHostAfterClear, refreshLinkUntilLinked } from './host'
+import { isLocalModel } from './lib/local'
+import { syncLocal } from './local'
 import { countPrompt, detailClosed, onPaneMessage, renderDetail } from './pane'
 import { forgetPrs, pollRepo, refreshDevice, refreshGit, refreshGitSoon, refreshWorktrees, refreshWorktreesSoon, resolveGitDirs, stampRepo } from './repo'
 import { refreshTasks } from './tasks'
@@ -52,6 +54,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     await $.command.register({ name: 'index-effort', description: "Open the band's effort row" })
+    // Ahead of the reads below, so the first band already knows a local session.
+    await syncLocal($, cfg)
     await resolveGitDirs($, await $.session.cwd())
     await Promise.allSettled([
       refreshHost($),
@@ -67,7 +71,7 @@ export const register: Register = (on, options) => {
     await stampRepo($)
     // Not awaited: the first pass reads every session's file of two months.
     void syncShared($)
-    if (cfg.accountLimits) void refreshAccountLimits($)
+    if (cfg.accountLimits) void refreshAccountLimits($, cfg)
     scheduleTick($, cfg)
     $.clock.every(GIT_STAT_EVERY_MS, () => {
       pollRepo($)
@@ -135,6 +139,7 @@ export const register: Register = (on, options) => {
       // Not awaited: session.end has a short time bound, and the new session id may not stand yet.
       $.clock.after(CLEAR_SETTLE_MS, () => {
         void refreshHostAfterClear($).catch(() => undefined)
+        void syncLocal($, cfg)
       })
     }
     return result
@@ -149,6 +154,7 @@ export const register: Register = (on, options) => {
   on('classic.PostModelSwitch', async ($, e, next) => {
     const result = await next(e)
     void refreshCompactThreshold($)
+    void syncLocal($, cfg)
     const ttlMs = e.cache_ttl === '5m' ? 300_000 : 3_600_000
     await followModel($, e.to_model)
     await setCacheTtl($, ttlMs)
@@ -196,13 +202,14 @@ export const register: Register = (on, options) => {
 
   on('session.measure', async ($, e, next) => {
     await recordUsage($, e, true)
-    if (cfg.accountLimits) void refreshAccountLimits($)
+    if (cfg.accountLimits) void refreshAccountLimits($, cfg)
     return next(e)
   })
 
   on('turn.step', async function* ($, e, next) {
     const step = await chooseStep($, e)
-    const start = await startCall($, e)
+    const start = await startCall($, cfg, step.sent)
+    if (e.agentId === undefined && isLocalModel(step.sent.model)) void syncLocal($, cfg)
     const result = yield* next(step.sent)
     await settleStep($, e, step, result)
     await recordCall($, cfg, e, result, start)

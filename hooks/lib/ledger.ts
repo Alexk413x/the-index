@@ -1,5 +1,6 @@
 import type { IndexDayTotal, IndexUsageSummary, IndexWeekUsage } from '../../types'
 import { isRecord } from './git'
+import { isLocalModel } from './local'
 
 export type LedgerEntry = {
   tokens: number
@@ -76,25 +77,55 @@ export function entryCost(entry: LedgerEntry): number | null {
   return entry.costStart === null || entry.costEnd === null ? null : Math.max(0, entry.costEnd - entry.costStart)
 }
 
+export type CostSplit = { costUsd: number | null; savedUsd: number }
+
+// What Claude Code priced for a local model is no money spent. Parts name their model, so an entry with a
+// local part counts its Claude parts as spent and the rest as saved, whichever version wrote it.
+export function entrySplit(entry: LedgerEntry): CostSplit {
+  const parts = Object.entries(entry.parts ?? {}).map(([key, part]) => ({ isLocal: isLocalModel(key.split('\t')[1]), costUsd: part.costUsd }))
+  if (parts.some(p => p.isLocal)) {
+    const claude = parts.filter(p => !p.isLocal)
+    const known = claude.flatMap(p => (p.costUsd === null ? [] : [p.costUsd]))
+    return {
+      costUsd: claude.length > 0 && known.length === 0 ? null : known.reduce((a, b) => a + b, 0),
+      savedUsd: parts.reduce((sum, p) => sum + (p.isLocal ? (p.costUsd ?? 0) : 0), 0),
+    }
+  }
+  const models = Object.keys(entry.models ?? {})
+  const cost = entryCost(entry)
+  if (parts.length === 0 && models.length > 0 && models.every(key => isLocalModel(modelOf(key)))) {
+    return { costUsd: cost === null ? null : 0, savedUsd: cost ?? 0 }
+  }
+  return { costUsd: cost, savedUsd: 0 }
+}
+
+export function savedField(savedUsd: number): { savedUsd?: number } {
+  return savedUsd > 0 ? { savedUsd } : {}
+}
+
 // `archived` holds the day totals of months that have passed, which are kept without their sessions.
 export function summarize(ledger: Ledger, today: string, dayCount: number, archived: readonly IndexDayTotal[] = []): IndexUsageSummary {
   const dates = Object.keys(ledger).sort()
   const since = [...dates, ...archived.map(day => day.date)].sort()[0] ?? null
   let allTokens = archived.reduce((sum, day) => sum + day.tokens, 0)
   let allCostUsd = archived.reduce<number | null>((sum, day) => (day.costUsd === null ? sum : (sum ?? 0) + day.costUsd), null)
+  let allSavedUsd = archived.reduce((sum, day) => sum + (day.savedUsd ?? 0), 0)
   // Early in a month after a short one, the chart's first days fall in a month that has passed.
   const byDate = new Map<string, IndexDayTotal>(archived.map(day => [day.date, day]))
   for (const date of dates) {
     let tokens = 0
     let costUsd: number | null = null
+    let savedUsd = 0
     for (const entry of Object.values(ledger[date] ?? {})) {
       tokens += entry.tokens
-      const cost = entryCost(entry)
-      if (cost !== null) costUsd = (costUsd ?? 0) + cost
+      const split = entrySplit(entry)
+      savedUsd += split.savedUsd
+      if (split.costUsd !== null) costUsd = (costUsd ?? 0) + split.costUsd
     }
     allTokens += tokens
+    allSavedUsd += savedUsd
     if (costUsd !== null) allCostUsd = (allCostUsd ?? 0) + costUsd
-    byDate.set(date, { date, tokens, costUsd })
+    byDate.set(date, { date, tokens, costUsd, ...savedField(savedUsd) })
   }
   const days: IndexDayTotal[] = []
   const [y, m, d] = today.split('-').map(Number)
@@ -102,20 +133,23 @@ export function summarize(ledger: Ledger, today: string, dayCount: number, archi
     const date = dayKey(new Date(y ?? 1970, (m ?? 1) - 1, (d ?? 1) - back).getTime())
     days.push(byDate.get(date) ?? { date, tokens: 0, costUsd: null })
   }
-  return { days, allTokens, allCostUsd, since, week: weekUsage(ledger, days.slice(-WEEK_DAYS).map(day => day.date)) }
+  const week = weekUsage(ledger, days.slice(-WEEK_DAYS).map(day => day.date))
+  return { days, allTokens, allCostUsd, since, week, ...(allSavedUsd > 0 ? { allSavedUsd } : {}) }
 }
 
 function weekUsage(ledger: Ledger, dates: readonly string[]): IndexWeekUsage {
   const models = new Map<string, number>()
   let tokens = 0
   let costUsd: number | null = null
+  let savedUsd = 0
   for (const date of dates) {
     for (const entry of Object.values(ledger[date] ?? {})) {
       tokens += entry.tokens
-      const cost = entryCost(entry)
-      if (cost !== null) costUsd = (costUsd ?? 0) + cost
+      const split = entrySplit(entry)
+      savedUsd += split.savedUsd
+      if (split.costUsd !== null) costUsd = (costUsd ?? 0) + split.costUsd
       for (const [key, count] of Object.entries(entry.models ?? {})) models.set(modelOf(key), (models.get(modelOf(key)) ?? 0) + count)
     }
   }
-  return { days: dates.length, tokens, costUsd, models: [...models].map(([name, count]) => ({ name, tokens: count })).sort((a, b) => b.tokens - a.tokens) }
+  return { days: dates.length, tokens, costUsd, ...savedField(savedUsd), models: [...models].map(([name, count]) => ({ name, tokens: count })).sort((a, b) => b.tokens - a.tokens) }
 }

@@ -22,6 +22,7 @@ export type IndexTurn = {
   end: number
   model?: string
   effort?: string
+  estimated?: boolean
 }
 
 export type IndexTotals = {
@@ -39,7 +40,22 @@ export type IndexTotals = {
   linesRemoved: number
   lastResponseAt: number | null
   cacheTtlMs?: number
+  localUsd?: number
+  localRiseUsd?: number
 }
+
+export type IndexPriceTier = 'opus' | 'sonnet' | 'haiku'
+
+export type IndexHardware = {
+  gpu: number | null
+  cpu: number | null
+  memUsed: number | null
+  memTotal: number | null
+  vramUsed: number | null
+  vramTotal: number | null
+}
+
+export type IndexLocal = { host: string; device: string; unified: boolean; hardware: IndexHardware | null }
 
 export type IndexRateLimit = {
   usedPercentage: number
@@ -216,6 +232,7 @@ export type IndexUsageLogSession = {
   models: readonly IndexAgentTotal[]
   parts: readonly IndexUsagePart[]
   turns: number
+  savedUsd?: number
 }
 
 export type IndexUsageLogDay = IndexDayTotal & { sessions: readonly IndexUsageLogSession[] }
@@ -263,7 +280,7 @@ export type IndexMergedPr = {
   mergedAt: number
 }
 
-export type IndexDayTotal = { date: string; tokens: number; costUsd: number | null }
+export type IndexDayTotal = { date: string; tokens: number; costUsd: number | null; savedUsd?: number }
 
 export type IndexAgentTotal = { name: string; tokens: number }
 
@@ -273,6 +290,7 @@ export type IndexWeekUsage = {
   days: number
   tokens: number
   costUsd: number | null
+  savedUsd?: number
   models: readonly IndexAgentTotal[]
 }
 
@@ -280,6 +298,7 @@ export type IndexUsageSummary = {
   days: readonly IndexDayTotal[]
   allTokens: number
   allCostUsd: number | null
+  allSavedUsd?: number
   since: string | null
   week?: IndexWeekUsage
 }
@@ -327,6 +346,7 @@ declare module 'claude-code' {
       agents: Readonly<Record<string, IndexAgentStep>>
       turn: IndexTurn | null
       totals: IndexTotals
+      local: IndexLocal | null
       usage: IndexUsage | null
       git: IndexGit | null
       host: IndexHost | null

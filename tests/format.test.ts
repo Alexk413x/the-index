@@ -148,7 +148,7 @@ describe('band lines', () => {
     expect(lines).toHaveLength(2)
     expect(lineText(lines[0] ?? [])).toBe('Unknown ░░ | ☀ ░░m ○ ░░% ◈ ░░% ⧈ ░░% ░d░░h')
     expect(lineText(lines[1] ?? [])).toBe(
-      'Δ »░ ↑░░ ⤒░░░░ ⤓░░░░ ↓░░░░ ↯░░ ⌖░░% ≡+░░ -░░ ◷ ░░s $░.░░ | Σ ◦░ »░ ↑░░░ ⤒░░░░░ ⤓░░░░░ ↓░░░░ ↯░░ ⌖░░% ░░% ≡+░░░ -░░░ ◷ ░░m░░s $░.░░',
+      'Δ »░ ↑░░ ⤒░░░░ ⤓░░░░ ↓░░░░ ↯░░ ⊙░░% ≡+░░ -░░ ◷ ░░s $░.░░ | Σ ◦░ »░ ↑░░░ ⤒░░░░░ ⤓░░░░░ ↓░░░░ ↯░░ ⊙░░% ░░% ≡+░░░ -░░░ ◷ ░░m░░s $░.░░',
     )
   })
 
@@ -238,7 +238,7 @@ describe('band lines', () => {
       'Claude Opus 5.5 ░░ | ☀ 50m 💥💥 ◑ 45% 1h2m ◈ ░░% ⧈ ░░% ░d░░h',
     )
     expect(lineText(lines[1] ?? [])).toBe(
-      'Δ »3 ↑50k ⤒1.5k ⤓48k ↓800 ↯200 ⌖96% ≡+3 -1 ◷ 4.0s $0.12 | Σ ◦2 »5 ↑100k ⤒20k ⤓80k ↓3.0k ↯75 ⌖79% 90% ≡+40 -7 ◷ 1m5s $1.50',
+      'Δ »3 ↑50k ⤒1.5k ⤓48k ↓800 ↯200 ⊙96% ≡+3 -1 ◷ 4.0s $0.12 | Σ ◦2 »5 ↑100k ⤒20k ⤓80k ↓3.0k ↯75 ⊙79% 90% ≡+40 -7 ◷ 1m5s $1.50',
     )
     expect(lineText(lines[2] ?? [])).toBe('□ app | ⎇ feat/x ◻ 1 2 0 ≡ +10 -4 | ↑3 ↓0 ⎇ origin/main ◻ 0 4 0 ≡ +50 -9')
     expect(gitLinks(snap.git)).toEqual({
@@ -503,11 +503,8 @@ describe('shared rate limits', () => {
 })
 
 describe('glyphs', () => {
-  test('the context circle fills in five unicode steps or nine nerd-font slices', () => {
-    expect([0, 10, 40, 60, 90].map(p => contextGlyph(p, 'unicode')).join('')).toBe('○◔◑◕●')
-    expect(contextGlyph(0, 'nerd').codePointAt(0)).toBe(0xf0766)
-    expect(contextGlyph(13, 'nerd').codePointAt(0)).toBe(0xf0a9e)
-    expect(contextGlyph(100, 'nerd').codePointAt(0)).toBe(0xf0aa5)
+  test('the context circle fills in five steps', () => {
+    expect([0, 10, 40, 60, 90].map(p => contextGlyph(p)).join('')).toBe('○◔◑◕●')
   })
 
   test('the cache glyph cools from sun to snowflake', () => {
