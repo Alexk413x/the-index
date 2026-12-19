@@ -51,7 +51,6 @@ async function platformOf($: EngineInterface): Promise<string> {
   return (await $.session.info().catch(() => undefined))?.platform ?? 'unknown'
 }
 
-// Keeps the server the session talks to in state, and returns the session's model while it is a local one.
 async function detectLocal($: EngineInterface, cfg: Config): Promise<string> {
   const server = await localServer($, cfg)
   const held = await read($, local)
@@ -146,7 +145,6 @@ async function readHardware($: EngineInterface, platform: string): Promise<Index
   return NO_HARDWARE
 }
 
-// A sample due while one is still running is skipped, so two never overlap.
 async function sampleLocal($: EngineInterface, cfg: Config): Promise<void> {
   if (isSampling) return
   isSampling = true

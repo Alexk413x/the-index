@@ -334,7 +334,6 @@ export type Snapshot = {
   agentModels: Readonly<Record<string, string>>
   worktrees?: number
   tasks?: { listId: string; summary: IndexTaskSummary } | null
-  // Set only while the session runs on a local model.
   local?: IndexLocal | null
 }
 

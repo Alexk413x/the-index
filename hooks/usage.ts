@@ -479,6 +479,7 @@ export async function startSessionShare($: EngineInterface): Promise<void> {
   agentTypes.clear()
   ledgerCost = (await $.session.usage()).cost?.usd ?? null
   lastCallLocal = false
+  await update($, totals, prev => ({ ...prev, localUsd: 0, localRiseUsd: 0 }))
   await update($, turn, () => null)
 }
 
@@ -635,7 +636,6 @@ export async function recordCall($: EngineInterface, cfg: Config, e: TurnStepInp
   // The session's cost can rise after a call's own read of it, so a call and a turn count from the cost read at the step before.
   const callCost = spent ?? (cost === null || costBefore === null ? null : Math.max(0, cost - costBefore))
   const newTurn = (await read($, turn))?.turnId !== e.turnId
-  // A turn's cost is counted on one scale: the local calls' estimate, or the engine's session cost.
   const isEstimate = price !== null
   const localUsd = isEstimate ? ((await read($, totals)).localUsd ?? 0) : 0
   const sessionUsd = isEstimate ? localUsd : cost

@@ -293,6 +293,25 @@ test("a local call's late cost is never counted as a later Claude call's", async
   ])
 })
 
+test('a /clear starts the local estimate and the Claude total over', async ($, on) => {
+  const w = world(on)
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  await start($, w)
+  await step($, QWEN, 'one')
+  expect(await band($)).toContain('≈$0.60')
+  w.cost = 0
+  await $.session.end({ reason: 'clear', sessionId: 'abc' } as never)
+  await step($, QWEN, 'two')
+  expect((await band($)).match(/≈\$0\.60/g)).toHaveLength(2)
+  w.cost = 0
+  await $.session.end({ reason: 'clear', sessionId: 'abc' } as never)
+  await switchModel($, w, OPUS)
+  await step($, OPUS, 'three')
+  await measure($, w)
+  expect(await band($)).toContain('◷ 0ms $3.00 | ')
+  expect((await band($)).match(/\$3\.00/g)).toHaveLength(2)
+})
+
 test('a saved day holds the tier price, and the usage hover reports it as saved', async ($, on) => {
   const w = world(on)
   await start($, w)

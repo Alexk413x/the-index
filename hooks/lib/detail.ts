@@ -86,7 +86,6 @@ function money(usd: number | null): string {
   return usd === null ? '░' : `$${fmtCost(usd)}`
 }
 
-// A local model's cost is what its calls would cost on Claude, so it is marked as an estimate.
 function estimate(usd: number | null, isEstimate: boolean): string {
   return isEstimate && usd !== null ? `≈${money(usd)}` : money(usd)
 }

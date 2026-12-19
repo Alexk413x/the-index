@@ -34,7 +34,6 @@ type CallTokens = {
   output_tokens: number
 }
 
-// What one API call would cost on Claude at list price, in US dollars.
 export function equivalentCost(tier: IndexPriceTier, u: CallTokens): number {
   const prompt = u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens
   const price = tier === 'haiku' ? (prompt > HAIKU_LONG_ABOVE ? HAIKU_LONG : HAIKU_SHORT) : PRICES[tier]
@@ -47,8 +46,6 @@ export function equivalentCost(tier: IndexPriceTier, u: CallTokens): number {
   )
 }
 
-// A local session's total is the sum of its priced calls. A Claude session's leaves out what Claude Code
-// charged for local calls made earlier in it.
 export function sessionCostOf(totals: IndexTotals, engineUsd: number | null | undefined, isLocal: boolean): number | null {
   if (isLocal) return totals.localUsd ?? null
   if (engineUsd === null || engineUsd === undefined) return null
@@ -96,7 +93,6 @@ const MIB = 1024 * 1024
 
 type Gpu = Pick<IndexHardware, 'gpu' | 'vramUsed' | 'vramTotal'>
 
-// One line a GPU. Several GPUs read as the busiest one and the memory of all of them.
 export function parseNvidiaSmi(text: string): Gpu {
   const rows = text
     .split('\n')
@@ -156,7 +152,6 @@ export function parseWindows(text: string): Pick<IndexHardware, 'cpu' | 'memUsed
   }
 }
 
-// The identifier of the device that holds the model, from `lms ps --json`; null when it is this one or unlisted.
 export function remoteDeviceId(ps: unknown, model: string): string | null {
   const loaded = Array.isArray(ps) ? ps.filter(isRecord) : []
   const found = loaded.find(m => m['identifier'] === model) ?? loaded.find(m => m['modelKey'] === model)
