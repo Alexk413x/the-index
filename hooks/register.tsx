@@ -17,6 +17,7 @@ import { chooseStep, clearUltracode, followModel, onBandMessage, placeSlot, setM
 import {
   countCompaction,
   flushLedger,
+  endCall,
   recordCall,
   recordEdit,
   recordTurn,
@@ -210,10 +211,14 @@ export const register: Register = (on, options) => {
     const step = await chooseStep($, e)
     const start = await startCall($, cfg, step.sent)
     if (e.agentId === undefined && isLocalModel(step.sent.model)) void syncLocal($, cfg)
-    const result = yield* next(step.sent)
-    await settleStep($, e, step, result)
-    await recordCall($, cfg, e, result, start)
-    return result
+    try {
+      const result = yield* next(step.sent)
+      await settleStep($, e, step, result)
+      await recordCall($, cfg, e, result, start)
+      return result
+    } finally {
+      endCall(start)
+    }
   })
 
   on('tool.call', async ($, e, next) => {

@@ -17,6 +17,15 @@ export function isLocalModel(model: string | undefined): boolean {
   return !!model && !/claude/i.test(model)
 }
 
+// A cost saved before calls were marked is read by its model's name. Only an open-weight family counts as an
+// estimate, so a gateway alias, a Bedrock ARN or a vendor-dotted Bedrock id stays money spent.
+const OPEN_WEIGHT = /qwen|llama|mistral|mixtral|devstral|codestral|magistral|ministral|gemma|phi-?\d|deepseek|gpt-oss|glm|granite|nemotron|smollm|starcoder|olmo|kimi|minimax/i
+const BILLED = /claude|anthropic|^arn:|^[a-z-]+\.[a-z]/i
+
+export function isLegacyLocalModel(model: string | undefined): boolean {
+  return !!model && OPEN_WEIGHT.test(model) && !BILLED.test(model)
+}
+
 type Price = { input: number; write: number; read: number; output: number }
 
 const PRICES: Readonly<Record<'opus' | 'sonnet', Price>> = {

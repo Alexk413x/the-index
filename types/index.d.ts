@@ -179,6 +179,7 @@ export type IndexCallPoint = {
   kind?: string
   model?: string
   effort?: string
+  estimated?: boolean
 }
 
 export type IndexTurnRecord = {
@@ -199,6 +200,7 @@ export type IndexTurnRecord = {
   sessionCostUsd?: number | null
   model?: string
   effort?: string
+  estimated?: boolean
 }
 
 export type IndexContextPoint = {
@@ -284,7 +286,7 @@ export type IndexDayTotal = { date: string; tokens: number; costUsd: number | nu
 
 export type IndexAgentTotal = { name: string; tokens: number }
 
-export type IndexUsagePart = { agent: string; model: string; effort: string; tokens: number; costUsd: number | null; turns: number | null }
+export type IndexUsagePart = { agent: string; model: string; effort: string; tokens: number; costUsd: number | null; turns: number | null; estimated?: boolean }
 
 export type IndexWeekUsage = {
   days: number
@@ -308,6 +310,7 @@ export type IndexTurnWeek = {
   sessions: number
   averages: IndexAverages
   others: IndexSessionTotals | null
+  local?: { averages: IndexAverages; others: IndexSessionTotals | null }
 }
 
 export type IndexAverages = {

@@ -1,6 +1,6 @@
 import type { IndexDayTotal, IndexUsageSummary, IndexWeekUsage } from '../../types'
 import { isRecord } from './git'
-import { isLocalModel } from './local'
+import { isLegacyLocalModel } from './local'
 
 export type LedgerEntry = {
   tokens: number
@@ -13,7 +13,7 @@ export type LedgerEntry = {
 }
 
 // One agent, model and effort level. Its cost is null once a step of it had no cost, so a cost never covers part of the tokens.
-export type LedgerPart = { tokens: number; costUsd: number | null; turns?: number }
+export type LedgerPart = { tokens: number; costUsd: number | null; turns?: number; estimated?: boolean }
 
 // A model's tokens are kept under the model and the effort level it ran at; an entry written before effort was recorded has the model alone.
 export function modelKey(model: string, effort: string): string {
@@ -26,6 +26,16 @@ export function modelOf(key: string): string {
 
 export function partKey(agent: string, model: string, effort: string): string {
   return [agent, model, effort].join('\t')
+}
+
+export function isEstimatedPart(key: string, part: LedgerPart): boolean {
+  return part.estimated ?? isLegacyLocalModel(key.split('\t')[1])
+}
+
+// A part holds one kind of cost, so a call of the other kind goes beside it.
+export function partSlot(parts: Readonly<Record<string, LedgerPart>>, key: string, estimated: boolean): string {
+  const held = parts[key]
+  return held && isEstimatedPart(key, held) !== estimated ? `${key}\t≈` : key
 }
 
 const WEEK_DAYS = 7
@@ -61,7 +71,10 @@ export function parseEntry(entry: unknown): LedgerEntry | null {
   for (const [key, part] of Object.entries(isRecord(entry['parts']) ? entry['parts'] : {})) {
     const count = isRecord(part) ? num(part['tokens']) : null
     const turns = isRecord(part) ? num(part['turns']) : null
-    if (isRecord(part) && count !== null) parts[key] = { tokens: count, costUsd: num(part['costUsd']), ...(turns === null ? {} : { turns }) }
+    const estimated = isRecord(part) ? part['estimated'] : undefined
+    if (isRecord(part) && count !== null) {
+      parts[key] = { tokens: count, costUsd: num(part['costUsd']), ...(turns === null ? {} : { turns }), ...(typeof estimated === 'boolean' ? { estimated } : {}) }
+    }
   }
   return {
     tokens,
@@ -79,21 +92,21 @@ export function entryCost(entry: LedgerEntry): number | null {
 
 export type CostSplit = { costUsd: number | null; savedUsd: number }
 
-// What Claude Code priced for a local model is no money spent. Parts name their model, so an entry with a
-// local part counts its Claude parts as spent and the rest as saved, whichever version wrote it.
+// What a local model's calls are estimated at is no money spent. An entry with an estimated part counts its
+// other parts as spent and the rest as saved.
 export function entrySplit(entry: LedgerEntry): CostSplit {
-  const parts = Object.entries(entry.parts ?? {}).map(([key, part]) => ({ isLocal: isLocalModel(key.split('\t')[1]), costUsd: part.costUsd }))
-  if (parts.some(p => p.isLocal)) {
-    const claude = parts.filter(p => !p.isLocal)
-    const known = claude.flatMap(p => (p.costUsd === null ? [] : [p.costUsd]))
+  const parts = Object.entries(entry.parts ?? {}).map(([key, part]) => ({ isEstimate: isEstimatedPart(key, part), costUsd: part.costUsd }))
+  if (parts.some(p => p.isEstimate)) {
+    const billed = parts.filter(p => !p.isEstimate)
+    const known = billed.flatMap(p => (p.costUsd === null ? [] : [p.costUsd]))
     return {
-      costUsd: claude.length > 0 && known.length === 0 ? null : known.reduce((a, b) => a + b, 0),
-      savedUsd: parts.reduce((sum, p) => sum + (p.isLocal ? (p.costUsd ?? 0) : 0), 0),
+      costUsd: billed.length > 0 && known.length === 0 ? null : known.reduce((a, b) => a + b, 0),
+      savedUsd: parts.reduce((sum, p) => sum + (p.isEstimate ? (p.costUsd ?? 0) : 0), 0),
     }
   }
   const models = Object.keys(entry.models ?? {})
   const cost = entryCost(entry)
-  if (parts.length === 0 && models.length > 0 && models.every(key => isLocalModel(modelOf(key)))) {
+  if (parts.length === 0 && models.length > 0 && models.every(key => isLegacyLocalModel(modelOf(key)))) {
     return { costUsd: cost === null ? null : 0, savedUsd: cost ?? 0 }
   }
   return { costUsd: cost, savedUsd: 0 }

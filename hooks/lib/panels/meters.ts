@@ -1,7 +1,6 @@
 import type { IndexPanel, IndexRateLimit, IndexTurnRecord } from '../../../types'
 import { barChart, bucketReadings, lineChart } from '../charts'
 import { OWN_WEEK_FAMILY, categoryLabel, fmtClock, fmtCost, fmtDur, fmtNum, fmtPercent, fmtStamp, fmtUntil, HARDWARE_LEGEND, modelFamily, modelWindowLabel } from '../format'
-import { isLocalModel } from '../local'
 import type { PanelView, RowItem } from '../panels'
 import { sessionTotals, turnAverages, turnToRecord, type Averages, type SessionTotals } from '../turns'
 import { CHART_HEIGHT, CONTEXT_PICK, DETAIL_PICK, MIDDLE_WIDTH, ROW_GAP, TITLE_WIDTH, USAGE_DAYS } from './constants'
@@ -155,11 +154,8 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
   const { cfg } = view
   const { note } = kit
   const sid = view.host?.sessionId ?? ''
-  // A local session shows no cost the engine priced for its Claude turns.
-  const shown = (t: IndexTurnRecord): IndexTurnRecord => (view.local && !isLocalModel(t.model) ? { ...t, costUsd: null, sessionCostUsd: null } : t)
-  const history = view.turnHistory.map(shown)
-  const mine = history.filter(t => t.session === sid)
-  const live = view.turn ? shown(turnToRecord(view.turn, sid, view.sessionCostUsd)) : undefined
+  const mine = view.turnHistory.filter(t => t.session === sid)
+  const live = view.turn ? turnToRecord(view.turn, sid, view.sessionCostUsd) : undefined
   const current = live ?? mine.at(-1)
   const sessionTurns = live && !mine.some(t => t.id === live.id) ? [...mine, live] : mine
   const icons = cfg.colors.icons
@@ -173,7 +169,8 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
     return (change < 0) === (better === 'lower') ? cfg.colors.good : cfg.colors.bad
   }
   type Metric = { name: string; values: (number | null)[]; show: (v: number) => string; better: 'lower' | 'higher' | null }
-  const isEstimate = view.local || sessionTurns.some(t => t.costUsd !== null && isLocalModel(t.model))
+  // A local session's cards count the estimated turns' costs, any other session's the billed ones.
+  const isEstimate = !!view.local
   const money = (v: number) => `${isEstimate ? '≈' : ''}$${fmtCost(v)}`
   const pct = (v: number) => `${Math.floor(v)}%`
   const whole = (v: number) => fmtNum(Math.round(v))
@@ -190,6 +187,7 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
     [note(footer)],
   ]
   const week = view.turnWeek
+  const weekOfKind = isEstimate ? week?.local : week
   const weekTurns = week?.turns ?? 0
   const sessions = week?.sessions ?? 0
   const footer = weekTurns
@@ -198,9 +196,9 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
 
   if (panel === 'calls' || panel === 'callLines') {
     if (!current) return [[label('Last turn'), note('no turns yet')]]
-    const now = turnAverages([current])
-    const here = turnAverages(sessionTurns)
-    const weekly = weekTurns && week ? week.averages : null
+    const now = turnAverages([current], isEstimate)
+    const here = turnAverages(sessionTurns, isEstimate)
+    const weekly = weekTurns && weekOfKind ? weekOfKind.averages : null
     const row = (name: string, pick: (a: Averages) => number | null, show: (v: number) => string, better: Metric['better']): Metric => ({
       name,
       values: [pick(now), pick(here), weekly ? pick(weekly) : null],
@@ -241,8 +239,8 @@ function cardLines(panel: IndexPanel, view: PanelView, kit: Kit): RowItem[][] {
   }
 
   if (sessionTurns.length === 0) return [[label('Session'), note('no turns yet')]]
-  const totals = sessionTotals(sessionTurns, view.sessionCostUsd)
-  const others = week?.others ?? null
+  const totals = sessionTotals(sessionTurns, view.sessionCostUsd, isEstimate)
+  const others = weekOfKind?.others ?? null
   const pair = (name: string, pick: (s: SessionTotals) => number | null, show: (v: number) => string, better: Metric['better']): Metric => ({
     name,
     values: [pick(totals), others ? pick(others) : null],

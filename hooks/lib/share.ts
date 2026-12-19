@@ -1,6 +1,6 @@
 import type { IndexAgentTotal, IndexDayTotal, IndexUsagePart, IndexSessionLog, IndexTurnRecord, IndexUsageLogDay, IndexUsageLogMonth, IndexUsageLogSession } from '../../types'
 import { isRecord } from './git'
-import { dayKey, entrySplit, parseEntry, savedField, type Ledger, type LedgerEntry, modelOf } from './ledger'
+import { dayKey, entrySplit, isEstimatedPart, parseEntry, savedField, type Ledger, type LedgerEntry, modelOf } from './ledger'
 import { parseTurns } from './turns'
 
 const VERSION = 1
@@ -132,7 +132,7 @@ function partsOf(e: LedgerEntry): IndexUsagePart[] {
   return Object.entries(e.parts ?? {})
     .map(([key, part]) => {
       const [agent = '', model = '', effort = ''] = key.split('\t')
-      return { agent, model, effort, tokens: part.tokens, costUsd: part.costUsd, turns: part.turns ?? null }
+      return { agent, model, effort, tokens: part.tokens, costUsd: part.costUsd, turns: part.turns ?? null, estimated: isEstimatedPart(key, part) }
     })
     .sort((a, b) => b.tokens - a.tokens)
 }

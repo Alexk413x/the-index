@@ -7,7 +7,6 @@
 ## Planned
 
 - Remove the `cleanTaskLists` rule from `.claude/CLAUDE.md`; `AGENTS.md` says task lists are never deleted. Check: both files state the same rule and match `hooks/taskpane.tsx`.
-- In a Claude session, keep local turns out of the hover cards' 7-day cost averages (`turnWeekOf` in `hooks/lib/turns.ts`). Check: a test with one local and one Claude turn in history shows a 7-day cost average of the Claude turn alone.
 
 ## Done
 

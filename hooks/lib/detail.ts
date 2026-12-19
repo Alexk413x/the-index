@@ -1,8 +1,8 @@
 import type { IndexAccountUsage, IndexCallPoint, IndexContextDetail, IndexContextPoint, IndexDetailTab, IndexSessionLog, IndexTurnRecord, IndexUsageLogMonth, IndexUsagePart, IndexUsageSummary, IndexUsageLogSession } from '../../types'
 import { categoryLabel, fmtClock, fmtCost, fmtDur, fmtMs, fmtNum, fmtPercent, fmtStamp, modelLabel } from './format'
 import { MAIN_AGENT, dayKey } from './ledger'
-import { isLocalModel } from './local'
 import { SHARE_DIR } from './share'
+import { isEstimated } from './turns'
 
 export type DetailRow = {
   kind: 'head' | 'sub' | 'item' | 'note'
@@ -235,7 +235,9 @@ function openTurn(id: string, session: string, group: readonly IndexCallPoint[])
   const ordered = [...group].sort((a, b) => a.at - b.at)
   const first = ordered[0]!
   const last = ordered[ordered.length - 1]!
-  const costs = ordered.flatMap(c => (c.costUsd === null ? [] : [c.costUsd]))
+  const estimated = isEstimated(first)
+  // Calls of both kinds have no sum: an estimate never adds to money spent.
+  const costs = ordered.flatMap(c => (c.costUsd === null || isEstimated(c) !== estimated ? [] : [c.costUsd]))
   return {
     id,
     session,
@@ -251,6 +253,7 @@ function openTurn(id: string, session: string, group: readonly IndexCallPoint[])
     linesRemoved: sum(ordered, c => c.linesRemoved ?? 0),
     files: 0,
     calls: ordered.length,
+    estimated,
     ...(first.model ? { model: first.model } : {}),
     ...(first.effort ? { effort: first.effort } : {}),
   }
@@ -282,14 +285,17 @@ function turnsOf(history: readonly IndexTurnRecord[], calls: readonly IndexCallP
 }
 
 function turnCells(turns: readonly IndexTurnRecord[]): string[] {
-  const costs = turns.flatMap(t => (t.costUsd === null ? [] : [t.costUsd]))
+  const costs = [false, true].flatMap(estimated => {
+    const known = turns.flatMap(t => (t.costUsd === null || isEstimated(t) !== estimated ? [] : [t.costUsd]))
+    return known.length > 0 ? [estimate(sum(known, c => c), estimated)] : []
+  })
   return [
     fmtDur(sum(turns, t => t.spanMs) / 1000),
     fmtNum(sum(turns, t => t.tokens)),
     fmtNum(sum(turns, t => t.input)),
     fmtNum(sum(turns, t => t.output)),
     lineChanges(sum(turns, t => t.linesAdded), sum(turns, t => t.linesRemoved)),
-    costs.length > 0 ? estimate(sum(costs, c => c), turns.some(t => t.costUsd !== null && isLocalModel(t.model))) : '░',
+    costs.join(' · ') || '░',
   ]
 }
 
@@ -344,7 +350,7 @@ function turnTable(label: string, turns: readonly IndexTurnRecord[], byTurn: Rea
             ...cells,
             depth: 3,
             under: [dayRow, groupRow, t.id],
-            cells: [fmtMs(c.apiMs), fmtNum(c.tokens), fmtNum(c.tokens - c.output), fmtNum(c.output), lineChanges(c.linesAdded, c.linesRemoved), estimate(c.costUsd, isLocalModel(c.model))],
+            cells: [fmtMs(c.apiMs), fmtNum(c.tokens), fmtNum(c.tokens - c.output), fmtNum(c.output), lineChanges(c.linesAdded, c.linesRemoved), estimate(c.costUsd, isEstimated(c))],
           })
         }
       }
@@ -427,7 +433,7 @@ function partRows(day: IndexUsageLogSession): DetailRow[] {
     const names = [day.agents.map(a => a.name).join(', '), day.models.map(m => modelLabel(m.name)).join(', ')].filter(Boolean)
     return names.length > 0 ? [item([...names, ...prompts(day.turns)].join(' · '), spent(day), share(day.tokens, day.tokens))] : []
   }
-  const cost = (p: IndexUsagePart) => (isLocalModel(p.model) && p.costUsd !== null ? `${fmtNum(p.tokens)} · ${savedText(p.costUsd)}` : spent(p))
+  const cost = (p: IndexUsagePart) => (p.estimated && p.costUsd !== null ? `${fmtNum(p.tokens)} · ${savedText(p.costUsd)}` : spent(p))
   return day.parts.map(p => item([p.agent, modelLabel(p.model), p.effort, ...prompts(p.turns)].filter(Boolean).join(' · '), cost(p), share(p.tokens, day.tokens)))
 }
 

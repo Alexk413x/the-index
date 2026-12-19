@@ -19,6 +19,7 @@ import {
   sessionCostOf,
 } from '../hooks/lib/local'
 import { EMPTY_TOTALS } from '../hooks/lib/format'
+import { sessionTotals, turnAverages, turnWeekOf } from '../hooks/lib/turns'
 import { monthKey, monthTotal, parseMonthTotal, serializeMonthTotal, usageLogOf } from '../hooks/lib/share'
 import { detailRows } from '../hooks/lib/detail'
 
@@ -64,6 +65,8 @@ type World = {
   runs: (readonly string[])[]
   files: Map<string, string>
   asked: { authorize: number }
+  answered: string | undefined
+  held: Map<string, Promise<void>>
 }
 
 function world(on: On, over: Partial<World> = {}): World {
@@ -80,6 +83,8 @@ function world(on: On, over: Partial<World> = {}): World {
     runs: [],
     files: new Map(),
     asked: { authorize: 0 },
+    answered: undefined,
+    held: new Map(),
     ...over,
   }
   const slash = (e: unknown) => String((e as { path?: string }).path).replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
@@ -105,6 +110,7 @@ function world(on: On, over: Partial<World> = {}): World {
   on('session.version', () => ({ value: { version: '2.1.353' } }) as never)
   on('session.measure', () => ({ changed: [] }))
   on('classic.PostModelSwitch', () => ({}))
+  on('turn.complete', () => ({ text: '' }))
   on('agent.list', () => ({ value: [{ id: 'a1', description: 'Scan', type: 'Explore', status: 'running' }] as never }))
   on('process.run', ($, e) => {
     const { argv } = e as { argv: readonly string[] }
@@ -128,6 +134,7 @@ function world(on: On, over: Partial<World> = {}): World {
     return { value: { exitCode: out === null ? 1 : 0, stdout: out ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('turn.step', async function* ($, e) {
+    await w.held.get(e.turnId)
     w.cost += 3
     return {
       turnId: e.turnId,
@@ -135,7 +142,7 @@ function world(on: On, over: Partial<World> = {}): World {
       answer: '',
       toolUses: [],
       stopReason: 'end_turn' as const,
-      usage: { model: e.model, input_tokens: w.tokens.input, output_tokens: w.tokens.output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      usage: { model: w.answered ?? e.model, input_tokens: w.tokens.input, output_tokens: w.tokens.output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
     }
   })
   mock.env(on, { USERPROFILE: '/nobody', ...(w.baseUrl === undefined ? {} : { ANTHROPIC_BASE_URL: w.baseUrl }) })
@@ -208,6 +215,27 @@ async function switchModel($: Engine, w: World, to: string) {
   w.model = to
   await $.classic.PostModelSwitch({ from_model: from, to_model: to, cache_ttl: '5m' } as never)
   await w.clock.advance(1)
+}
+
+async function complete($: Engine, turnId: string) {
+  await $.turn.complete({ turnId, answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+}
+
+function hold(w: World, turnId: string): () => void {
+  let release = () => {}
+  w.held.set(turnId, new Promise<void>(done => (release = done)))
+  return release
+}
+
+type SavedParts = Record<string, { costUsd: number; estimated?: boolean }>
+
+async function savedParts($: Engine, w: World): Promise<[string, string, number, boolean | undefined][]> {
+  await w.clock.advance(5100)
+  const file = JSON.parse(w.files.get(SHARE_FILE) ?? '{}') as { days: Record<string, { parts: SavedParts }> }
+  return Object.entries(Object.values(file.days)[0]?.parts ?? {}).map(([key, part]) => {
+    const [agent = '', model = ''] = key.split('\t')
+    return [agent, model, Math.round(part.costUsd * 100) / 100, part.estimated]
+  })
 }
 
 const ran = (w: World, name: string) => w.runs.filter(argv => argv[0] === name).length
@@ -498,4 +526,107 @@ test('the Prompts tab marks a local turn and its calls as estimates', () => {
   const costs = rows.flatMap(row => (row.cells ? [row.cells.at(-1)] : []))
   expect(costs.length).toBeGreaterThan(2)
   expect(costs.every(cost => cost === '≈$0.50')).toBe(true)
+})
+
+const ARN = 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3'
+
+test('a model id without Claude in it that the engine priced is money spent', async ($, on) => {
+  const w = world(on, { model: ARN, baseUrl: undefined })
+  await start($, w)
+  await step($, ARN)
+  expect(await savedParts($, w)).toEqual([['main', ARN, 3.25 - 0.25, false]])
+  const row = await hoverRow($, w, 'usage')
+  expect(row).toContain('$3.00')
+  expect(row).not.toContain('saved')
+})
+
+test('with local mode off a local run is money spent', { options: { local_mode: 'off' } }, async ($, on) => {
+  const w = world(on)
+  await start($, w)
+  await step($, QWEN)
+  expect(await savedParts($, w)).toEqual([['main', QWEN, 3, false]])
+  expect(await hoverRow($, w, 'usage')).not.toContain('saved')
+})
+
+test('a saved call without a mark is an estimate only when its model is open-weight', () => {
+  const entry = (model: string, estimated?: boolean) => ({ tokens: 1, costStart: 0, costEnd: 4, models: { [model]: 1 }, parts: { [`main\t${model}\t`]: { tokens: 1, costUsd: 4, ...(estimated === undefined ? {} : { estimated }) } } })
+  for (const model of [QWEN, 'llama3:8b', 'openai/gpt-oss-20b']) expect(entrySplit(entry(model))).toEqual({ costUsd: 0, savedUsd: 4 })
+  for (const model of [ARN, 'my-gateway-alias', 'us.meta.llama3-70b-instruct-v1:0', 'qwen.qwen3-coder-30b-v1:0', OPUS]) {
+    expect(entrySplit(entry(model))).toEqual({ costUsd: 4, savedUsd: 0 })
+  }
+  expect(entrySplit(entry(QWEN, false))).toEqual({ costUsd: 4, savedUsd: 0 })
+  expect(entrySplit(entry(ARN, true))).toEqual({ costUsd: 0, savedUsd: 4 })
+})
+
+const turnOf = (id: string, costUsd: number, estimated: boolean) => ({ id, session: 's', at: START, tokens: 100, input: 100, cacheRead: 0, output: 10, apiMs: 1000, spanMs: 1000, costUsd, linesAdded: 1, linesRemoved: 0, files: 0, calls: 1, model: estimated ? QWEN : OPUS, estimated, sessionCostUsd: costUsd })
+
+test('the Prompts tab shows billed and estimated costs apart', () => {
+  const rows = detailRows('turns', { contextDetail: null, callLog: [], turnHistory: [turnOf('a', 0.5, false), turnOf('b', 0.6, true)], usage: null, session: 's' })
+  expect(rows[0]?.cells?.at(-1)).toBe('$0.50 · ≈$0.60')
+})
+
+test('a card average takes its cost from one kind of turn', () => {
+  const history = [turnOf('a', 0.5, false), turnOf('b', 2, true)]
+  const week = turnWeekOf(history, 'me')
+  expect([turnAverages(history).cost, turnAverages(history, true).cost]).toEqual([0.5, 2])
+  expect([week.averages.cost, week.local?.averages.cost]).toEqual([0.5, 2])
+  expect([week.others?.costPerTurn, week.local?.others?.costPerTurn]).toEqual([0.5, 2])
+  expect([sessionTotals(history).costPerTurn, sessionTotals(history, null, true).costPerTurn]).toEqual([0.5, 2])
+})
+
+test('after a switch to Claude the cards leave the estimate out', async ($, on) => {
+  const w = world(on)
+  await start($, w)
+  await step($, QWEN, 'one')
+  await complete($, 'one')
+  await switchModel($, w, OPUS)
+  await step($, OPUS, 'two')
+  await complete($, 'two')
+  await measure($, w)
+  const card = await hoverRow($, w, 'totals')
+  expect(card).not.toContain('≈')
+  expect(card).toMatch(/Cost per turn\s+\$3\.25/)
+})
+
+test("a Claude call's late cost stays with that call when the next one is local", async ($, on) => {
+  const w = world(on, { model: OPUS })
+  await start($, w)
+  await step($, OPUS, 'one')
+  w.cost += 2
+  await switchModel($, w, QWEN)
+  await step($, QWEN, 'two')
+  expect(await savedParts($, w)).toEqual([
+    ['main', OPUS, 5, false],
+    ['main', QWEN, 0.6, true],
+  ])
+})
+
+test('a call is priced by the model it was sent to, whatever the server names in its answer', async ($, on) => {
+  const w = world(on, { answered: 'claude-compatible' })
+  await start($, w)
+  await step($, QWEN)
+  expect(await savedParts($, w)).toEqual([['main', 'claude-compatible', 0.6, true]])
+})
+
+test('a local subagent running beside the main loop takes no Claude cost', async ($, on) => {
+  const w = world(on, { model: OPUS })
+  await start($, w)
+  await step($, OPUS, 'a')
+  const releaseLocal = hold(w, 'b')
+  const local = step($, QWEN, 'b', 'a1')
+  await w.clock.advance(1)
+  w.cost += 2
+  const releaseMain = hold(w, 'c')
+  const main = step($, OPUS, 'c')
+  await w.clock.advance(1)
+  releaseMain()
+  await main
+  releaseLocal()
+  await local
+  await measure($, w)
+  expect((await savedParts($, w)).map(([agent, , cost, estimated]) => [agent, cost, estimated])).toEqual([
+    ['main', 8, false],
+    ['Explore', 0.6, true],
+  ])
+  expect(await band($)).toContain('$8.25')
 })

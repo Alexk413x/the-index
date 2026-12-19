@@ -100,9 +100,11 @@ peer | Claude qwen4-35b-a3b high | 💥 ◑ 45% 1h2m | ▦ 94% · ▣ 7% · ▥ 
 - Every dollar figure carries `≈` and is what the same API calls would cost on Claude at
   list price: input, 5-minute cache write, cache read and output. Claude Code prices a
   model it doesn't know at another model's rates, so the band ignores its figure.
-- The usage history keeps these estimates out of what you spent, and shows them as
-  `≈$X saved`. It classifies an entry by its model id, so local runs recorded before
-  local mode count as saved too, at the estimate Claude Code made then.
+- The usage history, the hover cards and the Details pane never add these estimates to
+  what you spent. The history shows them as `≈$X saved`. Each saved call records whether
+  its cost is an estimate. A run recorded before local mode counts as saved, at the
+  estimate Claude Code made then, only when its model id names an open-weight family
+  such as `qwen` or `llama`.
 - The band asks your Anthropic account for nothing.
 - Hover the hardware figures for the usage chart. Click to pin it.
 

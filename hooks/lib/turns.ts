@@ -1,5 +1,6 @@
 import type { IndexAverages, IndexSessionTotals, IndexTurn, IndexTurnRecord, IndexTurnWeek } from '../../types'
 import { isRecord } from './git'
+import { isLegacyLocalModel } from './local'
 
 const VERSION = 1
 export const HISTORY_MS = 7 * 86_400_000
@@ -27,6 +28,7 @@ export function parseTurns(data: unknown): IndexTurnRecord[] {
         ...(typeof sessionCost === 'number' && Number.isFinite(sessionCost) ? { sessionCostUsd: sessionCost } : {}),
         ...(typeof t['model'] === 'string' ? { model: t['model'] } : {}),
         ...(typeof t['effort'] === 'string' ? { effort: t['effort'] } : {}),
+        ...(typeof t['estimated'] === 'boolean' ? { estimated: t['estimated'] } : {}),
       },
     ]
   })
@@ -52,6 +54,7 @@ export function turnToRecord(turn: IndexTurn, session: string, sessionCostUsd: n
     sessionCostUsd,
     ...(turn.model ? { model: turn.model } : {}),
     ...(turn.effort ? { effort: turn.effort } : {}),
+    ...(turn.estimated === undefined ? {} : { estimated: turn.estimated }),
   }
 }
 
@@ -72,6 +75,15 @@ export function serializeTurns(turns: readonly IndexTurnRecord[]): string {
 
 function sum(turns: readonly IndexTurnRecord[], pick: (t: IndexTurnRecord) => number): number {
   return turns.reduce((total, t) => total + pick(t), 0)
+}
+
+export function isEstimated(t: { estimated?: boolean; model?: string }): boolean {
+  return t.estimated ?? isLegacyLocalModel(t.model)
+}
+
+// Cost figures come from one kind of turn: a Claude-equivalent estimate never adds to money spent.
+function ofKind(turns: readonly IndexTurnRecord[], estimated: boolean): IndexTurnRecord[] {
+  return turns.filter(t => isEstimated(t) === estimated)
 }
 
 function priced(turns: readonly IndexTurnRecord[]): IndexTurnRecord[] {
@@ -99,7 +111,7 @@ function linesPerMin(turns: readonly IndexTurnRecord[]): number | null {
   return minutes > 0 ? sum(working, lines) / minutes : null
 }
 
-export function turnAverages(turns: readonly IndexTurnRecord[]): Averages {
+export function turnAverages(turns: readonly IndexTurnRecord[], estimated = false): Averages {
   if (turns.length === 0) {
     return {
       calls: null,
@@ -115,7 +127,8 @@ export function turnAverages(turns: readonly IndexTurnRecord[]): Averages {
       files: null,
     }
   }
-  const paid = priced(turns)
+  const kind = ofKind(turns, estimated)
+  const paid = priced(kind)
   const paidTokens = sum(paid, t => t.tokens)
   const input = sum(turns, t => t.input)
   const counted = turns.filter(t => t.calls !== undefined)
@@ -129,15 +142,16 @@ export function turnAverages(turns: readonly IndexTurnRecord[]): Averages {
     linesAdded: sum(turns, t => t.linesAdded) / turns.length,
     linesRemoved: sum(turns, t => t.linesRemoved) / turns.length,
     linesPerMin: linesPerMin(turns),
-    costPerLine: costPerLine(turns),
+    costPerLine: costPerLine(kind),
     files: sum(turns, t => t.files) / turns.length,
   }
 }
 
-export function sessionTotals(turns: readonly IndexTurnRecord[], sessionCostUsd?: number | null): SessionTotals {
-  const paid = priced(turns)
+export function sessionTotals(turns: readonly IndexTurnRecord[], sessionCostUsd?: number | null, estimated = false): SessionTotals {
+  const kind = ofKind(turns, estimated)
+  const paid = priced(kind)
   const input = sum(turns, t => t.input)
-  const recorded = turns.map(t => t.sessionCostUsd).filter((v): v is number => typeof v === 'number')
+  const recorded = kind.map(t => t.sessionCostUsd).filter((v): v is number => typeof v === 'number')
   const cost = sessionCostUsd ?? (recorded.length ? Math.max(...recorded) : paid.length ? sum(paid, t => t.costUsd ?? 0) : null)
   const counted = turns.filter(t => t.calls !== undefined)
   return {
@@ -147,15 +161,15 @@ export function sessionTotals(turns: readonly IndexTurnRecord[], sessionCostUsd?
     cacheHit: input > 0 ? (sum(turns, t => t.cacheRead) / input) * 100 : null,
     tps: meanTps(turns),
     cost,
-    costPerTurn: cost !== null && turns.length ? cost / turns.length : null,
+    costPerTurn: cost !== null && kind.length ? cost / kind.length : null,
     linesAdded: sum(turns, t => t.linesAdded),
     linesRemoved: sum(turns, t => t.linesRemoved),
     linesPerMin: linesPerMin(turns),
-    costPerLine: costPerLine(turns),
+    costPerLine: costPerLine(kind),
   }
 }
 
-export function otherSessionAverages(history: readonly IndexTurnRecord[], session: string): SessionTotals | null {
+export function otherSessionAverages(history: readonly IndexTurnRecord[], session: string, estimated = false): SessionTotals | null {
   const bySession = new Map<string, IndexTurnRecord[]>()
   for (const t of history) {
     if (t.session === session) continue
@@ -163,7 +177,7 @@ export function otherSessionAverages(history: readonly IndexTurnRecord[], sessio
     if (group) group.push(t)
     else bySession.set(t.session, [t])
   }
-  const totals = [...bySession.values()].map(turns => sessionTotals(turns))
+  const totals = [...bySession.values()].map(turns => sessionTotals(turns, undefined, estimated))
   if (totals.length === 0) return null
   const mean = (pick: (s: SessionTotals) => number | null) => {
     const known = totals.map(pick).filter((v): v is number => v !== null)
@@ -190,5 +204,6 @@ export function turnWeekOf(history: readonly IndexTurnRecord[], session: string)
     sessions: new Set(history.map(t => t.session)).size,
     averages: turnAverages(history),
     others: otherSessionAverages(history, session),
+    local: { averages: turnAverages(history, true), others: otherSessionAverages(history, session, true) },
   }
 }
