@@ -6,7 +6,7 @@ import {
   belongsToRepo,
   deviceTotal,
   folderKey,
-  gitArgv,
+  gitArgv, grepCountTotal, untrackedCountArgs,
   headBranch,
   readRepo,
   resolveGitPath,
@@ -115,5 +115,21 @@ describe('git hardening', () => {
     expect(belongsToRepo('D:/evil/.git', 'C:/src/app/.git')).toBe(false)
     expect(belongsToRepo('C:/src/app/.gitx/worktrees/feat', 'C:/src/app/.git')).toBe(false)
     expect(belongsToRepo('/Users/me/lib/.git/../../evil/.git', '/Users/me/lib/.git')).toBe(false)
+  })
+})
+
+describe('untracked line counts', () => {
+  test('long path lists split into batches that keep every path', () => {
+    const paths = Array.from({ length: 2000 }, (_, i) => `dir/file-${i}.ts`)
+    const batches = untrackedCountArgs(paths.map(path => `${path}\0`).join(''))
+    expect(batches.length).toBeGreaterThan(1)
+    expect(batches.every(args => args.join(' ').length < 32_000)).toBe(true)
+    expect(batches.flatMap(args => args.slice(args.indexOf('--') + 1))).toEqual(paths.map(path => `:(top,literal)${path}`))
+    expect(untrackedCountArgs('')).toEqual([])
+  })
+
+  test('grep counts are summed, including paths that hold digits', () => {
+    expect(grepCountTotal('f1\x0050\nv2 3\x0020\n')).toBe(70)
+    expect(grepCountTotal('')).toBe(0)
   })
 })

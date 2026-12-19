@@ -15,6 +15,9 @@ import {
   gitArgv,
   isRecord,
   numstatTotals,
+  grepCountTotal,
+  untrackedCountArgs,
+  UNTRACKED_LIST_ARGS,
   parseCommitLog,
   parseJson,
   parseMergedPrs,
@@ -60,17 +63,28 @@ const worktreeRuns = serial()
 const deviceRuns = serial()
 
 async function runGit($: EngineInterface, cwd: string, args: readonly string[]): Promise<string> {
+  return (await rawGit($, cwd, args)).trim()
+}
+
+async function rawGit($: EngineInterface, cwd: string, args: readonly string[]): Promise<string> {
   try {
     const r = await $.process.run(gitArgv(cwd, args), { env: { ...GIT_SAFE_ENV }, timeoutMs: 5000 })
-    return r.exitCode === 0 ? r.stdout.trim() : ''
+    return r.exitCode === 0 ? r.stdout : ''
   } catch {
     return ''
   }
 }
 
+async function untrackedLines($: EngineInterface, cwd: string): Promise<number> {
+  const batches = untrackedCountArgs(await rawGit($, cwd, UNTRACKED_LIST_ARGS))
+  let lines = 0
+  for (const args of batches) lines += grepCountTotal(await runGit($, cwd, args))
+  return lines
+}
+
 async function gitSnapshot($: EngineInterface, cwd: string): Promise<IndexGit | null> {
   const [status, diff, refsOut, remote] = await Promise.all([
-    runGit($, cwd, ['status', '--porcelain=v2', '--branch']),
+    runGit($, cwd, ['status', '--porcelain=v2', '--branch', '--untracked-files=all']),
     runGit($, cwd, ['diff', '--no-ext-diff', '--no-textconv', '--numstat', 'HEAD']),
     runGit($, cwd, ['for-each-ref', '--format=%(refname)\t%(symref)', ...BASE_REFS]),
     runGit($, cwd, ['config', '--get', 'remote.origin.url']),
@@ -80,7 +94,7 @@ async function gitSnapshot($: EngineInterface, cwd: string): Promise<IndexGit | 
   applyStatus(snap, status)
   if (!snap.branch) return snap
   const lines = numstatTotals(diff)
-  snap.linesAdded = lines.added
+  snap.linesAdded = lines.added + (/^\? /m.test(status) ? await untrackedLines($, cwd) : 0)
   snap.linesRemoved = lines.removed
   applyBase(snap, refsOut)
   if (!snap.prBaseRef) return snap
