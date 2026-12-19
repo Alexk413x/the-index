@@ -451,6 +451,22 @@ describe('shared rate limits', () => {
     expect(colorOf(line, '126%')).toBe(colorOf(plain, '26%'))
   })
 
+  test('hardware figures take the context level colours, and unread ones the icon colour', () => {
+    const cfg = readConfig({})
+    const gib = 1024 ** 3
+    const hardware = { gpu: 95, cpu: 7, memUsed: 45 * gib, memTotal: 64 * gib, vramUsed: null, vramTotal: null }
+    const lines = (over: object) =>
+      buildLines(snapshot({ local: { host: '127.0.0.1', device: '', unified: true, hardware: { ...hardware, ...over } } }), cfg)[0] ?? []
+    const colorOf = (parts: ReturnType<typeof lines>, text: string) => {
+      const flat = parts.flat()
+      return flat.slice(flat.findIndex(seg => seg.text === '▦')).find(seg => seg.text === text)?.color
+    }
+    const read = lines({})
+    expect([colorOf(read, '95%'), colorOf(read, '7%'), colorOf(read, '45/64G')]).toEqual([cfg.colors.bad, cfg.colors.good, cfg.colors.high])
+    const unread = lines({ gpu: null, memUsed: null })
+    expect([colorOf(unread, '░░%'), colorOf(unread, '░░/64G')]).toEqual([cfg.colors.icons, cfg.colors.icons])
+  })
+
   test('the file keeps statusline.py seconds-based shape', () => {
     const text = serializeSharedLimits({ fiveHour: null, sevenDay: { usedPercentage: 12, resetsAt: 1_700_000_000_000 } })
     expect(JSON.parse(text)).toEqual({ seven_day: { used_percentage: 12, resets_at: 1_700_000_000 } })
