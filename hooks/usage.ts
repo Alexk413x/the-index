@@ -5,11 +5,13 @@ import type { IndexContextPoint, IndexDayTotal, IndexNamedLimit, IndexRateLimit,
 import { EMPTY_TOTALS, createdLines, mergeRateLimit, modelWindowLabel, nextChangeMs, parseLimitTracks, patchLineCounts, resetsOf, trackLimit, type Config, type LimitReading, type LimitTrack, type TimedLimit } from './lib/format'
 import { USAGE_DAYS } from './lib/panels'
 import { accountAskedAt, accountModelLimits, accountWeekLimit, isRecord, parseAccountCache, parseAccountUsage, parseJson, parseSharedLimits, serializeSharedLimits, type SharedLimits } from './lib/git'
-import { MAIN_AGENT, dayKey, summarize, type LedgerEntry, type LedgerPart, partKey, modelKey } from './lib/ledger'
+import { MAIN_AGENT, dayKey, isEstimatedPart, summarize, type LedgerEntry, type LedgerPart, partKey, partSlot, modelKey } from './lib/ledger'
 import { KEEP_MONTHS, SHARE_DIR, TOTALS_DIR, isMonth, ledgerOf, monthKey, monthTotal, monthsBack, parseMonthTotal, parseSessionFile, previousMonth, serializeMonthTotal, serializeSessionFile, sessionFileName, splitByMonth, sessionLogOf, usageLogOf, type SessionFile } from './lib/share'
 import { HISTORY_MS, turnToRecord, turnWeekOf } from './lib/turns'
 import { callKind } from './lib/detail'
 import { runSerial, same, serial } from './lib/serial'
+import { equivalentCost, isLocalModel, sessionCostOf } from './lib/local'
+import { isLocalSession, localServer } from './local'
 import { configDir, readJson, removeFolder, tempDir } from './host'
 import { refreshContextDetail } from './pane'
 
@@ -126,7 +128,8 @@ async function mergeWindows($: EngineInterface, now: number): Promise<UsageLimit
 // Every session shares one cache file. A session asks the account only when the last ask is older than
 // ACCOUNT_FETCH_MS, and stamps the file before it asks, so sessions that check meanwhile read the file.
 // The stamp is askedAt: fetchedAt stays the time of the reply the file holds, which dates its readings.
-export async function refreshAccountLimits($: EngineInterface): Promise<void> {
+export async function refreshAccountLimits($: EngineInterface, cfg: Config): Promise<void> {
+  if (await isLocalSession($, cfg)) return
   const now = await $.clock.now()
   if (now - accountCheckedAt < ACCOUNT_CHECK_MS) return
   accountCheckedAt = now
@@ -381,12 +384,15 @@ function resumedEntry(saved: LedgerEntry, live: LedgerEntry | undefined): Ledger
   }
   const parts: Record<string, LedgerPart> = { ...saved.parts }
   for (const [key, part] of Object.entries(live.parts ?? {})) {
-    const held = parts[key]
-    parts[key] = held
+    const estimated = isEstimatedPart(key, part)
+    const slot = partSlot(parts, key, estimated)
+    const held = parts[slot]
+    parts[slot] = held
       ? {
           tokens: held.tokens + part.tokens,
           costUsd: held.costUsd === null || part.costUsd === null ? null : held.costUsd + part.costUsd,
           ...(held.turns === undefined || part.turns === undefined ? {} : { turns: held.turns + part.turns }),
+          estimated,
         }
       : part
   }
@@ -474,7 +480,8 @@ export async function startSessionShare($: EngineInterface): Promise<void> {
   shareName = ''
   written.clear()
   agentTypes.clear()
-  ledgerCost = (await $.session.usage()).cost?.usd ?? null
+  await seedLedgerCost($)
+  await update($, totals, prev => ({ ...prev, localUsd: 0, localRiseUsd: 0 }))
   await update($, turn, () => null)
 }
 
@@ -482,7 +489,8 @@ export async function recordTurn($: EngineInterface, turnId: string): Promise<vo
   const live = await read($, turn)
   if (live?.turnId !== turnId) return
   const [session, measured, now] = await Promise.all([$.session.id(), $.session.usage(), $.clock.now()])
-  const record = turnToRecord(live, session, measured.cost?.usd ?? null)
+  const sessionCost = sessionCostOf(await read($, totals), measured.cost?.usd, !!live.estimated)
+  const record = turnToRecord(live, session, sessionCost)
   turnsMine = [...turnsMine.filter(t => t.id !== record.id), record]
   turnsDirty = true
   await publishTurns($, session, now)
@@ -510,8 +518,7 @@ async function agentTypeOf($: EngineInterface, agentId: string | undefined): Pro
 
 const partTurns = new Map<string, string>()
 
-async function recordStep($: EngineInterface, tokens: number, cost: number | null, agentId: string | undefined, model: string, effort: string | number | undefined, turnId: string): Promise<{ spent: number | null; before: number | null }> {
-  const before = ledgerCost
+async function recordStep($: EngineInterface, tokens: number, cost: number | null, spent: number | null, isEstimate: boolean, agentId: string | undefined, model: string, effort: string | number | undefined, turnId: string): Promise<Part> {
   const [now, agent] = await Promise.all([$.clock.now(), agentTypeOf($, agentId)])
   const day = dayKey(now)
   const entry = (ledgerMine[day] ??= { tokens: 0, costStart: ledgerCost ?? cost, costEnd: cost })
@@ -520,9 +527,8 @@ async function recordStep($: EngineInterface, tokens: number, cost: number | nul
   agents[agent] = (agents[agent] ?? 0) + tokens
   const level = effort === undefined ? '' : String(effort)
   models[modelKey(model, level)] = (models[modelKey(model, level)] ?? 0) + tokens
-  const spent = cost === null || ledgerCost === null ? null : Math.max(0, cost - ledgerCost)
   const parts = (entry.parts ??= {})
-  const key = partKey(agent, model, level)
+  const key = partSlot(parts, partKey(agent, model, level), isEstimate)
   const part = parts[key]
   const isNewTurn = partTurns.get(`${day}\t${key}`) !== turnId
   partTurns.set(`${day}\t${key}`, turnId)
@@ -531,15 +537,16 @@ async function recordStep($: EngineInterface, tokens: number, cost: number | nul
         tokens: part.tokens + tokens,
         costUsd: part.costUsd === null || spent === null ? null : part.costUsd + spent,
         ...(part.turns === undefined ? {} : { turns: part.turns + (isNewTurn ? 1 : 0) }),
+        estimated: isEstimate,
       }
-    : { tokens, costUsd: spent, turns: 1 }
+    : { tokens, costUsd: spent, turns: 1, estimated: isEstimate }
   entry.tokens += tokens
   if (cost !== null) {
     entry.costEnd = cost
     ledgerCost = cost
   }
   syncLedgerSoon($)
-  return { spent, before }
+  return { isLocal: isEstimate, day, key }
 }
 
 let tickTimer: Timer | undefined
@@ -568,6 +575,7 @@ export function scheduleTick($: EngineInterface, cfg: Config): void {
 
 export async function seedLedgerCost($: EngineInterface): Promise<void> {
   ledgerCost = (await $.session.usage()).cost?.usd ?? null
+  seedLoops(ledgerCost)
 }
 
 export async function flushLedger($: EngineInterface): Promise<void> {
@@ -585,22 +593,140 @@ export async function setCacheTtl($: EngineInterface, ttlMs: number): Promise<vo
   await update($, totals, prev => ({ ...prev, cacheTtlMs: ttlMs }))
 }
 
-type CallStart = { costBefore: number | null; startedAt: number }
+type CallStart = { costBefore: number | null; startedAt: number; isLocal: boolean; model: string; split: boolean }
 
-export async function startCall($: EngineInterface, e: TurnStepInput): Promise<CallStart> {
+// One agent loop, whose calls never overlap: what the engine had charged it at the last read, the part its last
+// call went to, and whether the call it has running is local.
+type Part = { isLocal: boolean; day: string; key: string }
+type Loop = { seen: number; last: Part | null; running: boolean | null }
+
+const loops = new Map<string, Loop>()
+const agentCharges = new Map<string, number>()
+let costQueue: Promise<unknown> = Promise.resolve()
+
+function loopFor(id: string): Loop {
+  const loop = loops.get(id) ?? { seen: 0, last: null, running: null }
+  loops.set(id, loop)
+  return loop
+}
+
+function seedLoops(total: number | null): void {
+  loops.clear()
+  agentCharges.clear()
+  if (total !== null) loopFor(MAIN_AGENT).seen = total
+}
+
+// Calls of different loops overlap. Each reads the engine's charges and records them before the next one does.
+function inCostOrder<T>(run: () => Promise<T>): Promise<T> {
+  const next = costQueue.then(run)
+  costQueue = next.catch(() => undefined)
+  return next
+}
+
+// The session's total is read ahead of the agents' rows, so a charge that lands between the two reads can only
+// lower the main loop's share for one reading, and `riseOf` never counts a share twice.
+async function readCharges($: EngineInterface): Promise<number | null> {
+  const total = (await $.session.usage()).cost?.usd ?? null
+  for (const agent of await $.agent.list().catch(() => [])) if (agent.cost) agentCharges.set(agent.id, agent.cost.usd)
+  if (total !== null && ledgerCost !== null && total < ledgerCost) seedLoops(total)
+  return total
+}
+
+// An agent's row holds what its own requests cost, and the main loop has the rest of the session's total.
+function chargeOf(id: string, total: number): number {
+  if (id !== MAIN_AGENT) return agentCharges.get(id) ?? 0
+  return Math.max(0, total - [...agentCharges.values()].reduce((sum, usd) => sum + usd, 0))
+}
+
+function riseOf(id: string, total: number): number {
+  const loop = loopFor(id)
+  const charged = chargeOf(id, total)
+  const rise = Math.max(0, charged - loop.seen)
+  loop.seen = Math.max(loop.seen, charged)
+  return rise
+}
+
+// The engine can add a call's cost after that call read it, so a loop's late rise goes to the part of its last
+// call. A loop with a billed call running keeps its rise: that call records it.
+async function settleLoops($: EngineInterface, total: number, except?: string): Promise<void> {
+  for (const [id, loop] of loops) {
+    const last = loop.last
+    if (id === except || !last || (loop.running !== null && !(loop.running && last.isLocal))) continue
+    const rise = riseOf(id, total)
+    if (rise === 0) continue
+    if (last.isLocal) {
+      await update($, totals, prev => ({ ...prev, localRiseUsd: (prev.localRiseUsd ?? 0) + rise }))
+      continue
+    }
+    const entry = ledgerMine[last.day]
+    const part = entry?.parts?.[last.key]
+    if (!entry?.parts || !part || part.costUsd === null) continue
+    entry.parts[last.key] = { ...part, costUsd: part.costUsd + rise }
+    entry.costEnd = total
+    syncLedgerSoon($)
+  }
+}
+
+function hasLocalCall(): boolean {
+  return [...loops.values()].some(loop => loop.last?.isLocal)
+}
+
+async function openLoop($: EngineInterface, id: string, isLocal: boolean): Promise<void> {
+  const loop = loopFor(id)
+  // With Claude calls alone, a late rise stays with the next call that reads it.
+  if (isLocal || hasLocalCall()) {
+    const total = await readCharges($)
+    if (total !== null) {
+      await settleLoops($, total)
+      // What was charged outside any call before a loop's first local one is not that call's.
+      if (isLocal && !loop.last) riseOf(id, total)
+      ledgerCost = total
+    }
+  }
+  loop.running = isLocal
+}
+
+export async function startCall($: EngineInterface, cfg: Config, e: TurnStepInput): Promise<CallStart> {
+  const split = (await localServer($, cfg)) !== null
+  const isLocal = split && isLocalModel(e.model)
+  if (split) await inCostOrder(() => openLoop($, e.agentId ?? MAIN_AGENT, isLocal))
   const costBefore = e.agentId === undefined ? ((await $.session.usage()).cost?.usd ?? null) : null
   const startedAt = await $.clock.now()
-  return { costBefore, startedAt }
+  return { costBefore, startedAt, isLocal, model: e.model, split }
+}
+
+export function endCall(e: TurnStepInput): void {
+  const loop = loops.get(e.agentId ?? MAIN_AGENT)
+  if (loop) loop.running = null
 }
 
 export async function recordCall($: EngineInterface, cfg: Config, e: TurnStepInput, result: TurnStepResult, start: CallStart): Promise<void> {
-  const { costBefore, startedAt } = start
+  const { costBefore, startedAt, isLocal, split } = start
   const u = result.usage
   if (!u) return
-  const cost = (await $.session.usage()).cost?.usd ?? null
-  const model = u.model || e.model
+  const model = u.model || start.model
   const effort = e.effort === undefined ? {} : { effort: String(e.effort) }
-  const { spent, before } = await recordStep($, u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens + u.output_tokens, cost, e.agentId, model, e.effort, e.turnId)
+  const price = isLocal ? equivalentCost(cfg.priceTier, u) : null
+  const tokens = u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens + u.output_tokens
+  const { cost, spent, rise, billed } = await inCostOrder(async () => {
+    const cost = split ? await readCharges($) : ((await $.session.usage()).cost?.usd ?? null)
+    const id = e.agentId !== undefined && agentCharges.has(e.agentId) ? e.agentId : MAIN_AGENT
+    // The loop's reading moves on even with no earlier total to count from, as after a reload of the plugin.
+    const charged = cost === null || !split ? null : riseOf(id, cost)
+    const rise = cost === null || ledgerCost === null ? null : (charged ?? Math.max(0, cost - ledgerCost))
+    // A local call costs its Claude-equivalent, never what the engine charged for a model it has no price for.
+    const spent = price ?? rise
+    const part = await recordStep($, tokens, cost, spent, isLocal, e.agentId, model, e.effort, e.turnId)
+    if (price !== null) {
+      await update($, totals, prev => ({ ...prev, localUsd: (prev.localUsd ?? 0) + price, localRiseUsd: (prev.localRiseUsd ?? 0) + (rise ?? 0) }))
+    }
+    if (split) {
+      Object.assign(loopFor(e.agentId ?? MAIN_AGENT), { last: part, running: null })
+      if (cost !== null && hasLocalCall()) await settleLoops($, cost, e.agentId ?? MAIN_AGENT)
+    }
+    const billed = cost === null ? null : cost - ((await read($, totals)).localRiseUsd ?? 0)
+    return { cost, spent, rise, billed }
+  })
   if (e.agentId !== undefined) return
 
   const endedAt = await $.clock.now()
@@ -608,6 +734,9 @@ export async function recordCall($: EngineInterface, cfg: Config, e: TurnStepInp
   // The session's cost can rise after a call's own read of it, so a call and a turn count from the cost read at the step before.
   const callCost = spent ?? (cost === null || costBefore === null ? null : Math.max(0, cost - costBefore))
   const newTurn = (await read($, turn))?.turnId !== e.turnId
+  const isEstimate = isLocal
+  const localUsd = isEstimate ? ((await read($, totals)).localUsd ?? 0) : 0
+  const sessionUsd = isEstimate ? localUsd : billed
   const totalIn = u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens
   const hitFrac = totalIn > 0 ? u.cache_read_input_tokens / totalIn : 0
 
@@ -644,7 +773,8 @@ export async function recordCall($: EngineInterface, cfg: Config, e: TurnStepInp
             cacheRead: 0,
             output: 0,
             apiMs: 0,
-            costStartUsd: before ?? costBefore,
+            costStartUsd: price !== null ? localUsd - price : billed === null || rise === null ? costBefore : billed - rise,
+            estimated: isEstimate,
             costUsd: null,
             linesAdded: 0,
             linesRemoved: 0,
@@ -664,7 +794,7 @@ export async function recordCall($: EngineInterface, cfg: Config, e: TurnStepInp
       apiMs: base.apiMs + apiMs,
       end: endedAt,
       // A turn costs the session cost's rise from its first call, so subagents it ran count.
-      costUsd: cost === null || base.costStartUsd === null ? null : Math.max(0, cost - base.costStartUsd),
+      costUsd: sessionUsd === null || base.costStartUsd === null || !!base.estimated !== isEstimate ? null : Math.max(0, sessionUsd - base.costStartUsd),
     }
   })
   await update($, callLog, prev => [
@@ -681,6 +811,7 @@ export async function recordCall($: EngineInterface, cfg: Config, e: TurnStepInp
       output: u.output_tokens,
       apiMs,
       costUsd: callCost,
+      estimated: isEstimate,
       kind: callKind(e.index, result.toolUses.map(use => use.name)),
       model,
       ...effort,

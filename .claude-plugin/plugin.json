@@ -1,7 +1,7 @@
 {
   "name": "the-index",
   "displayName": "The Index",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "A band above the prompt that shows the status line: session, model, context, cache, rate limits, per-call and session telemetry, and git diffs. With a subagent transcript open, it shows that agent's model, effort, type and status.",
   "author": {
     "name": "Alexk413x",
@@ -38,16 +38,6 @@
         "5m"
       ],
       "default": "1h"
-    },
-    "glyphs": {
-      "type": "string",
-      "title": "Context glyphs",
-      "description": "unicode draws the context circle in 5 steps with standard characters. nerd draws it in 9 steps with Nerd Font circle slices, which need a Nerd Font in the terminal.",
-      "options": [
-        "unicode",
-        "nerd"
-      ],
-      "default": "unicode"
     },
     "show_remote": {
       "type": "boolean",
@@ -102,6 +92,27 @@
       "title": "Read per-model weekly limits",
       "description": "While a session is active, and at most every 5 minutes across all sessions, ask your Anthropic account for the per-model weekly limits, such as Fable. Claude Code signs the request; the plugin never reads your login. Turn off to make no account request.",
       "default": true
+    },
+    "local_mode": {
+      "type": "string",
+      "title": "Local mode",
+      "description": "auto: when ANTHROPIC_BASE_URL is a local or private address and the model is not Claude, the band shows GPU, CPU and memory use in place of the cache timer and rate limits, and shows costs as what Claude would charge. off: the band never changes.",
+      "options": [
+        "auto",
+        "off"
+      ],
+      "default": "auto"
+    },
+    "local_price_tier": {
+      "type": "string",
+      "title": "Local mode: price as",
+      "description": "The Claude model whose list price a local call is costed at, shown with ≈.",
+      "options": [
+        "opus",
+        "sonnet",
+        "haiku"
+      ],
+      "default": "opus"
     },
     "show_calls": {
       "type": "boolean",

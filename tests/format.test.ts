@@ -148,7 +148,7 @@ describe('band lines', () => {
     expect(lines).toHaveLength(2)
     expect(lineText(lines[0] ?? [])).toBe('Unknown ░░ | ☀ ░░m ○ ░░% ◈ ░░% ⧈ ░░% ░d░░h')
     expect(lineText(lines[1] ?? [])).toBe(
-      'Δ »░ ↑░░ ⤒░░░░ ⤓░░░░ ↓░░░░ ↯░░ ⌖░░% ≡+░░ -░░ ◷ ░░s $░.░░ | Σ ◦░ »░ ↑░░░ ⤒░░░░░ ⤓░░░░░ ↓░░░░ ↯░░ ⌖░░% ░░% ≡+░░░ -░░░ ◷ ░░m░░s $░.░░',
+      'Δ »░ ↑░░ ⤒░░░░ ⤓░░░░ ↓░░░░ ↯░░ ⊙░░% ≡+░░ -░░ ◷ ░░s $░.░░ | Σ ◦░ »░ ↑░░░ ⤒░░░░░ ⤓░░░░░ ↓░░░░ ↯░░ ⊙░░% ░░% ≡+░░░ -░░░ ◷ ░░m░░s $░.░░',
     )
   })
 
@@ -238,7 +238,7 @@ describe('band lines', () => {
       'Claude Opus 5.5 ░░ | ☀ 50m 💥💥 ◑ 45% 1h2m ◈ ░░% ⧈ ░░% ░d░░h',
     )
     expect(lineText(lines[1] ?? [])).toBe(
-      'Δ »3 ↑50k ⤒1.5k ⤓48k ↓800 ↯200 ⌖96% ≡+3 -1 ◷ 4.0s $0.12 | Σ ◦2 »5 ↑100k ⤒20k ⤓80k ↓3.0k ↯75 ⌖79% 90% ≡+40 -7 ◷ 1m5s $1.50',
+      'Δ »3 ↑50k ⤒1.5k ⤓48k ↓800 ↯200 ⊙96% ≡+3 -1 ◷ 4.0s $0.12 | Σ ◦2 »5 ↑100k ⤒20k ⤓80k ↓3.0k ↯75 ⊙79% 90% ≡+40 -7 ◷ 1m5s $1.50',
     )
     expect(lineText(lines[2] ?? [])).toBe('□ app | ⎇ feat/x ◻ 1 2 0 ≡ +10 -4 | ↑3 ↓0 ⎇ origin/main ◻ 0 4 0 ≡ +50 -9')
     expect(gitLinks(snap.git)).toEqual({
@@ -451,6 +451,22 @@ describe('shared rate limits', () => {
     expect(colorOf(line, '126%')).toBe(colorOf(plain, '26%'))
   })
 
+  test('hardware figures take the context level colours, and unread ones the icon colour', () => {
+    const cfg = readConfig({})
+    const gib = 1024 ** 3
+    const hardware = { gpu: 95, cpu: 7, memUsed: 45 * gib, memTotal: 64 * gib, vramUsed: null, vramTotal: null }
+    const lines = (over: object) =>
+      buildLines(snapshot({ local: { host: '127.0.0.1', device: '', unified: true, hardware: { ...hardware, ...over } } }), cfg)[0] ?? []
+    const colorOf = (parts: ReturnType<typeof lines>, text: string) => {
+      const flat = parts.flat()
+      return flat.slice(flat.findIndex(seg => seg.text === '▦')).find(seg => seg.text === text)?.color
+    }
+    const read = lines({})
+    expect([colorOf(read, '95%'), colorOf(read, '7%'), colorOf(read, '45/64G')]).toEqual([cfg.colors.bad, cfg.colors.good, cfg.colors.high])
+    const unread = lines({ gpu: null, memUsed: null })
+    expect([colorOf(unread, '░░%'), colorOf(unread, '░░/64G')]).toEqual([cfg.colors.icons, cfg.colors.icons])
+  })
+
   test('the file keeps statusline.py seconds-based shape', () => {
     const text = serializeSharedLimits({ fiveHour: null, sevenDay: { usedPercentage: 12, resetsAt: 1_700_000_000_000 } })
     expect(JSON.parse(text)).toEqual({ seven_day: { used_percentage: 12, resets_at: 1_700_000_000 } })
@@ -503,11 +519,8 @@ describe('shared rate limits', () => {
 })
 
 describe('glyphs', () => {
-  test('the context circle fills in five unicode steps or nine nerd-font slices', () => {
-    expect([0, 10, 40, 60, 90].map(p => contextGlyph(p, 'unicode')).join('')).toBe('○◔◑◕●')
-    expect(contextGlyph(0, 'nerd').codePointAt(0)).toBe(0xf0766)
-    expect(contextGlyph(13, 'nerd').codePointAt(0)).toBe(0xf0a9e)
-    expect(contextGlyph(100, 'nerd').codePointAt(0)).toBe(0xf0aa5)
+  test('the context circle fills in five steps', () => {
+    expect([0, 10, 40, 60, 90].map(p => contextGlyph(p)).join('')).toBe('○◔◑◕●')
   })
 
   test('the cache glyph cools from sun to snowflake', () => {

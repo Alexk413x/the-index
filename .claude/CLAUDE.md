@@ -24,6 +24,8 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     polls that keep them current.
   - `hooks/host.ts` — session and IDE info, agent colours, agent tabs,
     and opening URLs and folders.
+  - `hooks/local.ts` — local mode: tells a session on a local model server, and samples
+    GPU, CPU and memory use while its model is local.
   - `hooks/tasks.ts` — reads the session's task list folder (`<config>/tasks/<list id>`)
     into the `tasks` atom, and opens the Task List.
   - `hooks/taskpane.tsx` — the Task List pane: reads every list under `<config>/tasks` and
@@ -43,6 +45,8 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     - `tasks.ts` — the Tasks row, the session table's first row.
     - `worktrees.ts` — the worktrees row.
   - `git.ts` — git output parsers and the shared rate-limit file's format.
+  - `local.ts` — which address and model id are local, the Claude price of a call,
+    and the hardware tools' output parsers.
   - `agents.ts` — agent file frontmatter and the theme key of an agent colour.
   - `tasks.ts` — a task file's parser, the task count summary, and the active task's line.
   - `taskpane.ts` — the Task List pane's cards, tabs, search filter, task marks, head line,
@@ -82,8 +86,10 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
 - Keep the files in `hooks/lib/` free of `$`, so tests call them directly.
 - A render hook never writes state. Timers and event hooks write; the band reads.
 - Never show an invented figure. A value the API doesn't give is a `░` placeholder.
-  The one inferred figure is a limit's percent over 100: each early reset the band saw
-  adds 100 (`trackLimit` in `hooks/lib/format.ts`).
+  Two figures are inferred. A limit's percent over 100: each early reset the band saw
+  adds 100 (`trackLimit` in `hooks/lib/format.ts`). A local model's cost: what the same
+  calls would cost on Claude at list price, always shown with `≈` (`equivalentCost` in
+  `hooks/lib/local.ts`).
 - Keep the shared rate-limit file's path and shape the same as `statusline.py`'s.
 - A session writes only its own file under `the-index/usage/<month>/`. Never write
   another session's file; the one shared write is a passed month's file in `totals/`,
