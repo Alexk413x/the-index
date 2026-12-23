@@ -49,8 +49,7 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
     and the hardware tools' output parsers.
   - `agents.ts` — agent file frontmatter and the theme key of an agent colour.
   - `tasks.ts` — a task file's parser, the task count summary, and the active task's line.
-  - `taskpane.ts` — the Task List pane's cards, tabs, search filter, task marks, head line,
-    and the stale list rule.
+  - `taskpane.ts` — the Task List pane's cards, tabs, search filter, task marks and head line.
   - `charts.ts` — braille line charts and block bar charts as row items.
   - `ledger.ts` — a day's usage entry, its split by agent, model and effort, and the usage summary.
   - `share.ts` — the per-session usage files' format, their split by month, a passed month's totals, and
@@ -58,6 +57,7 @@ through the `alexk413x` marketplace in the `Alexk413x/marketplace` repo.
   - `turns.ts` — a turn record's format and the cards' averages.
   - `detail.ts` — the Details pane's tabs, rows and column layout, and the context
     breakdown.
+  - `serial.ts` — runs that wait for the run before them, and `same`, a value comparison.
 - `hooks/clients/` — the `Client` modules. They have no `$`.
   - `chip.tsx` — clickable coloured text (the effort, model and session names, the pins
     and the folder name). It posts `{ press }` and `{ hover }` to the hooks module.
