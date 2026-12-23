@@ -88,6 +88,25 @@ describe('formatters match statusline.py', () => {
     expect(fmtCost(1.456)).toBe('1.46')
     expect(fmtCost(0.0034)).toBe('0.0034')
     expect(fmtCost(0)).toBe('0.00')
+  })
+
+  test('a larger number never shows smaller, and a small cost keeps a digit', () => {
+    expect(fmtNum(999_499)).toBe('999k')
+    expect(fmtNum(999_500)).toBe('1.0M')
+    expect(fmtNum(999_999)).toBe('1.0M')
+    expect(fmtCost(0.00001)).toBe('<0.0001')
+    expect(fmtCost(0.0001)).toBe('0.0001')
+    const shown = (text: string) => (text.startsWith('<') ? 0.00005 : Number(text))
+    const costs = Array.from({ length: 20_000 }, (_, i) => (i + 1) * 0.0000025)
+    const tokens = Array.from({ length: 4_000 }, (_, i) => 900_000 + i * 250)
+    const scaled = (text: string) => (text.endsWith('M') ? Number(text.slice(0, -1)) * 1_000_000 : text.endsWith('k') ? Number(text.slice(0, -1)) * 1000 : Number(text))
+    const costRuns = costs.map(v => shown(fmtCost(v)))
+    const tokenRuns = tokens.map(v => scaled(fmtNum(v)))
+    expect(costRuns.every((v, i) => i === 0 || v >= (costRuns[i - 1] ?? 0))).toBe(true)
+    expect(tokenRuns.every((v, i) => i === 0 || v >= (tokenRuns[i - 1] ?? 0))).toBe(true)
+  })
+
+  test('durations and percents', () => {
     expect(fmtDur(59)).toBe('59s')
     expect(fmtDur(61)).toBe('1m1s')
     expect(fmtDur(3700)).toBe('1h1m')
