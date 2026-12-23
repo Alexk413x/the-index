@@ -10,12 +10,13 @@ const TRANSCRIPT = '/nobody/.claude/projects/-work-app/abc.jsonl'
 
 type Calls = { usage: number; breakdown: number; reads: Map<string, number>; writes: Map<string, number>; runs: { argv: readonly string[]; env?: Record<string, string> }[] }
 
-type Harness = { clock: MockClock; calls: Calls; files: Map<string, string>; sizes: Map<string, number> }
+type Harness = { clock: MockClock; calls: Calls; files: Map<string, string>; sizes: Map<string, number>; unreadable: Set<string> }
 
 function harness(on: On): Harness {
   const calls: Calls = { usage: 0, breakdown: 0, reads: new Map(), writes: new Map(), runs: [] }
   const files = new Map<string, string>()
   const sizes = new Map<string, number>()
+  const unreadable = new Set<string>()
   const clock = mock.clock(on, { now: START })
   const count = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1)
   const slash = (e: unknown) => String((e as { path?: string }).path).replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
@@ -88,6 +89,7 @@ function harness(on: On): Harness {
   on('fs.read', ($, e) => {
     const path = slash(e)
     count(calls.reads, path)
+    if (unreadable.has(path)) throw new Error(`EACCES ${path}`)
     const text = files.get(path)
     if (text === undefined) throw new Error(`ENOENT ${path}`)
     if ((sizes.get(path) ?? 0) > 4 * 1024 * 1024) throw new Error('over 4 MiB')
@@ -100,7 +102,7 @@ function harness(on: On): Harness {
     files.set(path, w.text)
     return { value: undefined } as never
   })
-  return { clock, calls, files, sizes }
+  return { clock, calls, files, sizes, unreadable }
 }
 
 const props = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 200, scroll: { offset: 0, bodyRows: 10 }, view: {} }
@@ -246,4 +248,49 @@ test('a passed month keeps its day totals, and its folder goes after three more 
   expect(h.calls.runs.some(r => [...r.argv, ...Object.values(r.env ?? {})].some(text => text.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '').endsWith(`/the-index/usage/${kept}`)))).toBe(false)
   await h.clock.advance(300_000)
   expect(h.calls.runs.filter(r => r === removals[0] || [...r.argv, ...Object.values(r.env ?? {})].some(text => text.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '').endsWith(`/the-index/usage/${gone}`)))).toHaveLength(1)
+})
+
+test('a saved session file with damaged text is not written over', async ($, on) => {
+  const h = harness(on)
+  const path = `${SHARE}/abc.json`
+  const damaged = '{"version":1,"session":"abc","days":{'
+  h.files.set(path, damaged)
+  await start($)
+  await h.clock.advance(1)
+  await step($)
+  await h.clock.advance(5100)
+  expect(h.files.get(path)).toBe(damaged)
+  expect(h.calls.writes.get(path)).toBeUndefined()
+})
+
+test('a saved session file that cannot be read is not written over', async ($, on) => {
+  const h = harness(on)
+  const path = `${SHARE}/abc.json`
+  const saved = JSON.stringify({ version: 1, session: 'abc', name: 'app', days: {}, turns: [] })
+  h.files.set(path, saved)
+  h.unreadable.add(path)
+  await start($)
+  await h.clock.advance(1)
+  await step($)
+  await h.clock.advance(5100)
+  expect(h.files.get(path)).toBe(saved)
+  expect(h.calls.writes.get(path)).toBeUndefined()
+})
+
+test('a saved session file repaired after a failed read is merged on the next sync', async ($, on) => {
+  const h = harness(on)
+  const today = new Date(START)
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const path = `${SHARE}/abc.json`
+  h.files.set(path, '{"version":1,"session":"abc","days":{')
+  await start($)
+  await h.clock.advance(1)
+  await step($)
+  await h.clock.advance(5100)
+  h.files.set(path, JSON.stringify({ version: 1, session: 'abc', name: 'app', days: { [day]: { tokens: 5000, costStart: 0, costEnd: 0.25, agents: { main: 5000 } } }, turns: [] }))
+  await h.clock.advance(300_000)
+  await step($)
+  await h.clock.advance(5100)
+  const saved = JSON.parse(h.files.get(path) ?? '{}') as { days: Record<string, { tokens: number }> }
+  expect(saved.days[day]?.tokens).toBe(5000 + 2 * 10_200)
 })
