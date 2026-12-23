@@ -213,7 +213,7 @@ export function fmtNum(value: number): string {
 }
 
 export function fmtCost(v: number): string {
-  if (v >= 0.005) return v.toFixed(2)
+  if (v >= 0.01) return v.toFixed(2)
   if (v <= 0) return '0.00'
   const small = v.toFixed(4)
   return small === '0.0000' ? '<0.0001' : small

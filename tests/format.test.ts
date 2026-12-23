@@ -96,6 +96,8 @@ describe('formatters match statusline.py', () => {
     expect(fmtNum(999_999)).toBe('1.0M')
     expect(fmtCost(0.00001)).toBe('<0.0001')
     expect(fmtCost(0.0001)).toBe('0.0001')
+    expect(fmtCost(0.0062)).toBe('0.0062')
+    expect(fmtCost(0.005)).toBe('0.0050')
     const shown = (text: string) => (text.startsWith('<') ? 0.00005 : Number(text))
     const costs = Array.from({ length: 20_000 }, (_, i) => (i + 1) * 0.0000025)
     const tokens = Array.from({ length: 4_000 }, (_, i) => 900_000 + i * 250)
