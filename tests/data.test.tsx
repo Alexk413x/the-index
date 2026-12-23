@@ -263,6 +263,20 @@ test('a saved session file with damaged text is not written over', async ($, on)
   expect(h.calls.writes.get(path)).toBeUndefined()
 })
 
+for (const [label, blank] of [['empty', ''], ['whitespace-only', ' \n\t\n']] as const) {
+  test(`a saved session file with ${label} text is written`, async ($, on) => {
+    const h = harness(on)
+    const path = `${SHARE}/abc.json`
+    h.files.set(path, blank)
+    await start($)
+    await h.clock.advance(1)
+    await step($)
+    await h.clock.advance(5100)
+    const saved = JSON.parse(h.files.get(path) || '{}') as { days?: Record<string, { tokens: number }> }
+    expect(Object.values(saved.days ?? {}).map(day => day.tokens)).toEqual([10_200])
+  })
+}
+
 test('a saved session file that cannot be read is not written over', async ($, on) => {
   const h = harness(on)
   const path = `${SHARE}/abc.json`
