@@ -206,7 +206,7 @@ export function categoryLabel(name: string): string {
 
 export function fmtNum(value: number): string {
   const n = Math.trunc(value)
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 10_000) return `${Math.round(n / 1000)}k`
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
   return String(n)
@@ -214,8 +214,9 @@ export function fmtNum(value: number): string {
 
 export function fmtCost(v: number): string {
   if (v >= 0.01) return v.toFixed(2)
-  if (v > 0) return v.toFixed(4)
-  return '0.00'
+  if (v <= 0) return '0.00'
+  const small = v.toFixed(4)
+  return small === '0.0000' ? '<0.0001' : small
 }
 
 export function fmtUntil(resetsAtMs: number, nowMs: number): string {

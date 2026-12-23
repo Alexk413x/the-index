@@ -4,10 +4,12 @@
 
 ## Planned
 
+- Keep a passed month's folder from being removed when one of its session files cannot be parsed. `closedMonth` leaves that file out of the totals, and `readOthers` then removes the folder after the keep window. Check: a passed month with one damaged session file keeps its folder, or its damaged file's day totals are kept.
 - Count staged files' lines in a repo with no commits, where `git diff HEAD` fails and the band shows 0. Check: a test with a status of `# branch.oid (initial)` and a staged file shows its line count.
-- Remove the `cleanTaskLists` rule from `.claude/CLAUDE.md`; `AGENTS.md` says task lists are never deleted. Check: both files state the same rule and match `hooks/taskpane.tsx`.
 
 ## Done
+
+- 2026-12-22 17:30: Known-bug fixes (branch `fix/known-bugs`). Fixed: `fmtNum` shows 999,500 as `1.0M`; `fmtCost` shows 0.00001 as `<0.0001` instead of `0.0000`; a saved usage file that cannot be read or parsed is no longer written over, and merges once repaired. Removed the task-list cleanup rule and the 30-day clause from `.claude/CLAUDE.md` and `AGENTS.md` (no such code: `hooks/taskpane.tsx` and `hooks/lib/taskpane.ts` do not delete); added `serial.ts` to both layouts. Evidence: new tests failed before the fix (`a larger number never shows smaller, and a small cost keeps a digit`; `a saved session file with damaged text is not written over`; `a saved session file that cannot be read is not written over`; `a saved session file repaired after a failed read is merged on the next sync`) and pass after; `claude plugin test .` 307 pass, 0 fail; `claude plugin validate --strict .` passes; `tsc -p .` reports the same errors as `main` (engine types absent here) plus the new test bodies.
 
 - 2026-12-19: 0.26.1 counts untracked files one by one, not by folder, and adds their lines to the added-lines figures (branch `fix/untracked-lines`). Evidence: scratch-repo repro before the change; 300 tests pass; tsc and `claude plugin validate --strict .` pass.
 - 2026-12-19 14:20: local mode in 0.26.0: hardware figures, `≈` Claude-equivalent costs and saved totals for a session on a local model (branch `feat/local-mode`). Evidence: 299 tests pass; tsc and `claude plugin validate --strict .` pass; live `claude-local` session on macOS showed hardware figures and a `≈` turn cost.
