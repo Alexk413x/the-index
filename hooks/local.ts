@@ -6,15 +6,19 @@ import type { Config } from './lib/format'
 import { parseJson } from './lib/git'
 import { same } from './lib/serial'
 import {
+  MAC_SENSOR_SCRIPT,
   NO_HARDWARE,
   WINDOWS_QUERY,
   cpuBetween,
   isLocalModel,
+  isThermalPressureHigh,
   localServerOf,
   parseByteCount,
   parseIoregGpu,
+  parseMacSensors,
   parseMeminfo,
   parseNvidiaSmi,
+  parseNvidiaThermal,
   parseProcStat,
   parseTopCpu,
   parseVmStat,
@@ -34,6 +38,7 @@ const COMMAND_TIMEOUT_MS = 10_000
 let sampler: Timer | undefined
 let isSampling = false
 let macMemTotal: number | null = null
+let macSensorKeys: readonly string[] | null = null
 let procStat: CpuTimes | null = null
 
 export async function localServer($: EngineInterface, cfg: Config): Promise<LocalServer | null> {
@@ -110,19 +115,46 @@ async function deviceOf($: EngineInterface, model: string): Promise<string> {
   return id === null ? '' : peerName(parseJson(await run($, [lms, 'link', 'status', '--json'])), id)
 }
 
+async function readMacSensors($: EngineInterface) {
+  if (macSensorKeys?.length === 0) return { cpuTemp: null, gpuTemp: null }
+  const out = await run($, ['osascript', '-l', 'JavaScript', '-e', MAC_SENSOR_SCRIPT, ...(macSensorKeys ?? [])])
+  const { keys, cpuTemp, gpuTemp } = parseMacSensors(out)
+  macSensorKeys ??= keys
+  return { cpuTemp, gpuTemp }
+}
+
 async function readMac($: EngineInterface): Promise<IndexHardware> {
-  const [ioreg, top, vmStat, size] = await Promise.all([
+  const [ioreg, top, vmStat, size, temps, pressure] = await Promise.all([
     run($, ['ioreg', '-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']),
     run($, ['top', '-l', '2', '-n', '0', '-s', '1']),
     run($, ['vm_stat']),
     macMemTotal === null ? run($, ['sysctl', '-n', 'hw.memsize']) : '',
+    readMacSensors($),
+    run($, ['notifyutil', '-g', 'com.apple.system.thermalpressurelevel']),
   ])
   macMemTotal ??= parseByteCount(size)
-  return { ...NO_HARDWARE, gpu: parseIoregGpu(ioreg), cpu: parseTopCpu(top), memUsed: parseVmStat(vmStat), memTotal: macMemTotal }
+  // macOS reports one pressure level for the whole machine, so both chips share it.
+  const isThrottled = isThermalPressureHigh(pressure)
+  return {
+    ...NO_HARDWARE,
+    ...temps,
+    gpu: parseIoregGpu(ioreg),
+    cpu: parseTopCpu(top),
+    memUsed: parseVmStat(vmStat),
+    memTotal: macMemTotal,
+    gpuThrottled: isThrottled,
+    cpuThrottled: isThrottled,
+  }
 }
 
+const NVIDIA_USE = 'utilization.gpu,memory.used,memory.total'
+const NVIDIA_HEAT = 'temperature.gpu,clocks_throttle_reasons.hw_thermal_slowdown,clocks_throttle_reasons.sw_thermal_slowdown'
+
+// Two queries: a field an old driver rejects fails its whole query.
 async function readNvidia($: EngineInterface) {
-  return parseNvidiaSmi(await run($, ['nvidia-smi', '--query-gpu=utilization.gpu,memory.used,memory.total', '--format=csv,noheader,nounits']))
+  const query = (fields: string) => run($, ['nvidia-smi', `--query-gpu=${fields}`, '--format=csv,noheader,nounits'])
+  const [use, heat] = await Promise.all([query(NVIDIA_USE), query(NVIDIA_HEAT)])
+  return { ...parseNvidiaSmi(use), ...parseNvidiaThermal(heat) }
 }
 
 async function readLinux($: EngineInterface): Promise<IndexHardware> {
@@ -130,12 +162,12 @@ async function readLinux($: EngineInterface): Promise<IndexHardware> {
   const times = parseProcStat(stat)
   const cpu = cpuBetween(procStat, times)
   procStat = times
-  return { ...gpu, cpu, ...parseMeminfo(meminfo) }
+  return { ...NO_HARDWARE, ...gpu, cpu, ...parseMeminfo(meminfo) }
 }
 
 async function readWindows($: EngineInterface): Promise<IndexHardware> {
   const [gpu, system] = await Promise.all([readNvidia($), run($, ['powershell', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_QUERY])])
-  return { ...gpu, ...parseWindows(system) }
+  return { ...NO_HARDWARE, ...gpu, ...parseWindows(system) }
 }
 
 async function readHardware($: EngineInterface, platform: string): Promise<IndexHardware> {

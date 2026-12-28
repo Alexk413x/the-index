@@ -484,8 +484,13 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
     const gib = (bytes: number | null) => (bytes === null ? SHADE.repeat(2) : String(Math.round(bytes / 1024 ** 3)))
     const memory = (used: number | null, total: number | null) =>
       seg(`${gib(used)}/${gib(total)}G`, used === null || !total ? c.icons : ctxColor((used / total) * 100))
-    const gpu = [icon(SYM_GPU), sp, percent(hw.gpu), ...(local.unified ? [] : [sp, memory(hw.vramUsed, hw.vramTotal)])]
-    const readings = [gpu, [icon(SYM_CPU), sp, percent(hw.cpu)], [icon(SYM_MEM), sp, memory(hw.memUsed, hw.memTotal)]]
+    const heatColor = (value: number) => (value >= 80 ? c.high : value >= 60 ? c.warn : c.icons)
+    const degrees = (value: number | null, isThrottled: boolean) =>
+      seg(`${value ?? SHADE.repeat(2)}°`, isThrottled ? c.bad : value === null ? c.icons : heatColor(value))
+    const vram = local.unified ? [] : [sp, memory(hw.vramUsed, hw.vramTotal)]
+    const gpu = [icon(SYM_GPU), sp, percent(hw.gpu), sp, degrees(hw.gpuTemp, hw.gpuThrottled), ...vram]
+    const cpu = [icon(SYM_CPU), sp, percent(hw.cpu), sp, degrees(hw.cpuTemp, hw.cpuThrottled)]
+    const readings = [gpu, cpu, [icon(SYM_MEM), sp, memory(hw.memUsed, hw.memTotal)]]
     const stats = joinWith(readings, icon(' · '))
     line1.push(withMenu(local.device ? [seg(local.device, c.model), sp, ...stats] : stats, 'usage'))
   }
