@@ -8,6 +8,9 @@ import {
   isLocalModel,
   localServerOf,
   parseIoregGpu,
+  isThermalPressureHigh,
+  parseMacSensors,
+  parseNvidiaThermal,
   parseMeminfo,
   parseNvidiaSmi,
   parseProcStat,
@@ -48,6 +51,8 @@ const PROC_STAT = 'cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 100 0 100 700 100 0 0 
 const PROC_STAT_LATER = 'cpu  200 0 200 1300 300 0 0 0 0 0\n'
 const MEMINFO = 'MemTotal:       65963012 kB\nMemFree:         1000000 kB\nMemAvailable:   34505924 kB\n'
 
+const SENSORS = JSON.stringify({ keys: ['Tp01', 'Tg05'], cpu: 64.6, gpu: 71.2 })
+
 const LOCAL_PS = JSON.stringify([{ type: 'llm', modelKey: QWEN, identifier: QWEN, deviceIdentifier: null }])
 const REMOTE_PS = JSON.stringify([{ type: 'llm', modelKey: QWEN, identifier: QWEN, deviceIdentifier: 'ada4' }])
 const LINK = JSON.stringify({ status: 'online', peers: [{ deviceIdentifier: 'ada4', deviceName: 'Marbles-PC', status: 'connected', loadedModels: [] }] })
@@ -61,6 +66,9 @@ type World = {
   baseUrl: string | undefined
   ps: string | null
   nvidia: string | null
+  nvidiaHeat: string | null
+  sensors: string | null
+  pressure: number
   procStat: string
   tokens: { input: number; output: number }
   runs: (readonly string[])[]
@@ -81,6 +89,9 @@ function world(on: On, over: Partial<World> = {}): World {
     baseUrl: LOOPBACK,
     ps: LOCAL_PS,
     nvidia: null,
+    nvidiaHeat: null,
+    sensors: SENSORS,
+    pressure: 0,
     procStat: PROC_STAT,
     tokens: { input: 100_000, output: 10_000 },
     runs: [],
@@ -133,8 +144,14 @@ function world(on: On, over: Partial<World> = {}): World {
             : name === 'sysctl'
               ? '68719476736\n'
               : name === 'nvidia-smi'
-                ? w.nvidia
-                : null
+                ? first.includes('temperature')
+                  ? w.nvidiaHeat
+                  : w.nvidia
+                : name === 'osascript'
+                  ? w.sensors
+                  : name === 'notifyutil'
+                    ? `com.apple.system.thermalpressurelevel ${w.pressure}\n`
+                    : null
     return { value: { exitCode: out === null ? 1 : 0, stdout: out ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('turn.step', async function* ($, e) {
@@ -252,7 +269,7 @@ test('a local session shows the hardware in place of the cache timer and the lim
   const text = await band($)
   expect(text).toContain('qwen4-35b-a3b')
   expect(text).not.toContain(QWEN)
-  expect(text).toContain('◑ 45% 0s | ▦ 94% · ▣ 6% · ▥ 59/64G')
+  expect(text).toContain('◑ 45% 0s | ▦ 94% 71° · ▣ 6% 65° · ▥ 59/64G')
   for (const gone of ['⧈', '◈', '☀', '❄', '░d░░h']) expect(text).not.toContain(gone)
   expect(text).toContain('≈$░.░░')
 })
@@ -260,7 +277,7 @@ test('a local session shows the hardware in place of the cache timer and the lim
 test('a config that still holds the removed glyphs setting loads', { options: { glyphs: 'nerd' } }, async ($, on) => {
   const w = world(on)
   await start($, w)
-  expect(await band($)).toContain('◑ 45% 0s | ▦ 94% · ▣ 6% · ▥ 59/64G')
+  expect(await band($)).toContain('◑ 45% 0s | ▦ 94% 71° · ▣ 6% 65° · ▥ 59/64G')
 })
 
 test('the hardware is sampled every 15 seconds and only while the model is local', async ($, on) => {
@@ -402,7 +419,7 @@ test("a model on another device shows its name and none of this machine's figure
   const w = world(on, { ps: REMOTE_PS })
   await start($, w)
   const text = await band($)
-  expect(text).toContain('Marbles-PC ▦ ░░% · ▣ ░░% · ▥ ░░/░░G')
+  expect(text).toContain('Marbles-PC ▦ ░░% ░░° · ▣ ░░% ░░° · ▥ ░░/░░G')
   expect(ran(w, 'ioreg')).toBe(0)
   expect(ran(w, 'top')).toBe(0)
 })
@@ -410,7 +427,7 @@ test("a model on another device shows its name and none of this machine's figure
 test('a server on another host shows its name and samples nothing', async ($, on) => {
   const w = world(on, { baseUrl: 'http://192.168.1.20:1234' })
   await start($, w)
-  expect(await band($)).toContain('192.168.1.20 ▦ ░░% · ▣ ░░% · ▥ ░░/░░G')
+  expect(await band($)).toContain('192.168.1.20 ▦ ░░% ░░° · ▣ ░░% ░░° · ▥ ░░/░░G')
   await w.clock.advance(60_000)
   expect(w.runs.filter(argv => argv[0] === 'ioreg' || argv[0]?.endsWith('/lms'))).toHaveLength(0)
 })
@@ -424,10 +441,79 @@ test('without lms a loopback model is this machine', async ($, on) => {
 test('a Linux machine with an NVIDIA card shows its memory, and CPU from the second sample', async ($, on) => {
   const w = world(on, { platform: 'linux', nvidia: '80, 14336, 16384\n' })
   await start($, w)
-  expect(await band($)).toContain('▦ 80% 14/16G · ▣ ░░% · ▥ 30/63G')
+  expect(await band($)).toContain('▦ 80% ░░° 14/16G · ▣ ░░% ░░° · ▥ 30/63G')
   w.procStat = PROC_STAT_LATER
   await w.clock.advance(15_000)
-  expect(await band($)).toContain('▦ 80% 14/16G · ▣ 20% · ▥ 30/63G')
+  expect(await band($)).toContain('▦ 80% ░░° 14/16G · ▣ 20% ░░° · ▥ 30/63G')
+})
+
+async function degreeColors($: Engine): Promise<(string | undefined)[]> {
+  const mounted = await $.ui.mount({ plugin: 'the-index', surface: 'terminal', component: 'AbovePrompt', props })
+  const colors: (string | undefined)[] = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk)
+    const n = node as { type?: string; props?: { props?: { parts?: { text: string; color: string }[] } }; children?: unknown[] } | null
+    if (!n || typeof n !== 'object') return
+    if (n.type !== 'Client') return (n.children ?? []).forEach(walk)
+    for (const part of n.props?.props?.parts ?? []) if (part.text.endsWith('°')) colors.push(part.color)
+  }
+  walk(await mounted.drawn())
+  await mounted.unmount()
+  return colors
+}
+
+const plain = { options: { dim: 1 } }
+
+test('a temperature is grey, then yellow from 60 and orange from 80', plain, async ($, on) => {
+  const w = world(on, { sensors: JSON.stringify({ keys: ['Tp01'], cpu: 59, gpu: 60 }) })
+  await start($, w)
+  expect(await degreeColors($)).toEqual(['#d7d700', '#808080'])
+  w.sensors = JSON.stringify({ keys: ['Tp01'], cpu: 80, gpu: 79 })
+  await w.clock.advance(15_000)
+  expect(await degreeColors($)).toEqual(['#d7d700', '#d75f00'])
+})
+
+test('both temperatures are red while macOS reports heavy thermal pressure', plain, async ($, on) => {
+  const w = world(on, { pressure: 1 })
+  await start($, w)
+  expect(await degreeColors($)).toEqual(['#d7d700', '#d7d700'])
+  w.pressure = 2
+  await w.clock.advance(15_000)
+  expect(await degreeColors($)).toEqual(['#c80000', '#c80000'])
+})
+
+test('the sensor keys found by the first read are passed to later reads', async ($, on) => {
+  const w = world(on)
+  await start($, w)
+  await w.clock.advance(15_000)
+  const reads = w.runs.filter(argv => argv[0] === 'osascript')
+  expect(reads[0]).toHaveLength(5)
+  expect(reads[1]?.slice(5)).toEqual(['Tp01', 'Tg05'])
+})
+
+test('a sensor read that fails leaves the usage figures', async ($, on) => {
+  const w = world(on, { sensors: null })
+  await start($, w)
+  expect(await band($)).toContain('▦ 94% ░░° · ▣ 6% ░░° · ▥ 59/64G')
+})
+
+test('an NVIDIA card turns only its own temperature red when it slows for heat', plain, async ($, on) => {
+  const w = world(on, { platform: 'linux', nvidia: '80, 14336, 16384\n', nvidiaHeat: '72, Not Active, Active\n' })
+  await start($, w)
+  expect(await band($)).toContain('▦ 80% 72° 14/16G')
+  expect(await degreeColors($)).toEqual(['#c80000', '#808080'])
+})
+
+test('the sensor, pressure and NVIDIA heat parsers read their output', () => {
+  expect(parseMacSensors(SENSORS)).toEqual({ keys: ['Tp01', 'Tg05'], cpuTemp: 65, gpuTemp: 71 })
+  expect(parseMacSensors('')).toEqual({ keys: null, cpuTemp: null, gpuTemp: null })
+  expect(parseMacSensors('{"keys":[],"cpu":null,"gpu":null}')).toEqual({ keys: [], cpuTemp: null, gpuTemp: null })
+  expect([0, 1, 2, 3].map(level => isThermalPressureHigh(`com.apple.system.thermalpressurelevel ${level}`))).toEqual([false, false, true, true])
+  expect(isThermalPressureHigh('')).toBe(false)
+  expect(parseNvidiaThermal('34, 25.44, Not Active')).toEqual({ gpuTemp: 34, gpuThrottled: false })
+  expect(parseNvidiaThermal('60, Not Active, Not Active\n83, Active, Not Active\n')).toEqual({ gpuTemp: 83, gpuThrottled: true })
+  expect(parseNvidiaThermal('[N/A], [N/A], [N/A]')).toEqual({ gpuTemp: null, gpuThrottled: false })
+  expect(parseNvidiaThermal('')).toEqual({ gpuTemp: null, gpuThrottled: false })
 })
 
 test('a local server is a loopback or private address', () => {

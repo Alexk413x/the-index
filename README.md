@@ -87,13 +87,19 @@ address and the session's model id does not contain `claude`, such as a model th
 Studio serves. Switch to a Claude model and the band returns to its usual form.
 
 ```
-peer | Claude qwen4-35b-a3b high | 💥 ◑ 45% 1h2m | ▦ 94% · ▣ 7% · ▥ 59/64G
+peer | Claude qwen4-35b-a3b high | 💥 ◑ 45% 1h2m | ▦ 94% 71° · ▣ 7% 65° · ▥ 59/64G
 ```
 
 - `▦` is how busy the GPU is, `▣` how busy the CPU is, and `▥` the memory in use out of
   the memory installed. The figures cover the whole machine, not this session alone.
   On a machine with an NVIDIA card, `▦` also shows the card's memory, as in
-  `▦ 80% 14/16G`.
+  `▦ 80% 72° 14/16G`.
+- The number with `°` is that chip's temperature in Celsius. It is grey below 60, yellow
+  from 60 and orange from 80. It is red only while the chip slows down because of heat.
+  - On a Mac, macOS reports one thermal level for the whole machine, so both turn red
+    together at heavy pressure or worse. The temperatures come from undocumented sensors.
+  - On a machine with an NVIDIA card, the GPU figures come from `nvidia-smi`. The CPU
+    temperature shows as `░` on Linux and Windows.
 - The band reads them about every 15 seconds. A figure it can't read shows as `░`.
 - When the model runs on another machine, through LM Studio's LM Link or a server
   address that is not this machine, the band shows that machine's name and `░`.

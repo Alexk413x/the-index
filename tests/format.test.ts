@@ -475,7 +475,7 @@ describe('shared rate limits', () => {
   test('hardware figures take the context level colours, and unread ones the icon colour', () => {
     const cfg = readConfig({})
     const gib = 1024 ** 3
-    const hardware = { gpu: 95, cpu: 7, memUsed: 45 * gib, memTotal: 64 * gib, vramUsed: null, vramTotal: null }
+    const hardware = { gpu: 95, cpu: 7, memUsed: 45 * gib, memTotal: 64 * gib, vramUsed: null, vramTotal: null, gpuTemp: null, cpuTemp: null, gpuThrottled: false, cpuThrottled: false }
     const lines = (over: object) =>
       buildLines(snapshot({ local: { host: '127.0.0.1', device: '', unified: true, hardware: { ...hardware, ...over } } }), cfg)[0] ?? []
     const colorOf = (parts: ReturnType<typeof lines>, text: string) => {
