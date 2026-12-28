@@ -12,7 +12,7 @@ import { callKind } from './lib/detail'
 import { runSerial, same, serial } from './lib/serial'
 import { equivalentCost, isLocalModel, sessionCostOf } from './lib/local'
 import { isLocalSession, localServer } from './local'
-import { configDir, readJson, removeFolder, tempDir } from './host'
+import { configDir, readJson, readSaved, removeFolder, tempDir } from './host'
 import { refreshContextDetail } from './pane'
 
 // The validator reads an atom only in the file that declares it, so each file declares the atoms it uses.
@@ -295,7 +295,8 @@ const SHARE_READS_AT_ONCE = 16
 let turnsMine: IndexTurnRecord[] = []
 let turnsOthers: IndexTurnRecord[] = []
 let turnsDirty = false
-let mineLoaded = false
+const loadedMonths = new Set<string>()
+const blockedMonths = new Set<string>()
 let othersStale = true
 let shareName = ''
 const ledgerMine: Record<string, LedgerEntry> = {}
@@ -335,11 +336,17 @@ async function syncLedgerOnce($: EngineInterface): Promise<void> {
   const root = `${dir}/${SHARE_DIR}`
   const month = monthKey(now)
   const recent = [previousMonth(month), month]
-  if (!mineLoaded) {
-    mineLoaded = true
-    for (const m of recent) {
-      const own = parseSessionFile(await readJson($, `${root}/${m}/${sessionFileName(sessionId)}`))
-      if (!own) continue
+  for (const m of recent) {
+    if (loadedMonths.has(m)) continue
+    const saved = await readSaved($, `${root}/${m}/${sessionFileName(sessionId)}`)
+    const own = saved.state === 'ok' ? parseSessionFile(saved.value) : null
+    if (saved.state === 'unreadable' || (saved.state === 'ok' && !own)) {
+      blockedMonths.add(m)
+      continue
+    }
+    loadedMonths.add(m)
+    blockedMonths.delete(m)
+    if (own) {
       shareName ||= own.name
       for (const [date, entry] of Object.entries(own.days)) ledgerMine[date] = resumedEntry(entry, ledgerMine[date])
       const known = new Set(turnsMine.map(t => t.id))
@@ -350,6 +357,7 @@ async function syncLedgerOnce($: EngineInterface): Promise<void> {
   const mineTurns = turnsMine.filter(t => now - t.at <= HISTORY_MS).sort((a, b) => a.at - b.at)
   const mine = splitByMonth(sessionId, shareName, ledgerMine, mineTurns)
   for (const [m, file] of Object.entries(mine)) {
+    if (blockedMonths.has(m)) continue
     const text = serializeSessionFile(file)
     if (written.get(m) === text) continue
     await $.fs
@@ -475,7 +483,8 @@ async function publishTurns($: EngineInterface, sessionId: string, now: number):
 export async function startSessionShare($: EngineInterface): Promise<void> {
   for (const day of Object.keys(ledgerMine)) delete ledgerMine[day]
   turnsMine = []
-  mineLoaded = false
+  loadedMonths.clear()
+  blockedMonths.clear()
   othersStale = true
   shareName = ''
   written.clear()

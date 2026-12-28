@@ -206,7 +206,7 @@ export function categoryLabel(name: string): string {
 
 export function fmtNum(value: number): string {
   const n = Math.trunc(value)
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 10_000) return `${Math.round(n / 1000)}k`
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`
   return String(n)
@@ -214,8 +214,9 @@ export function fmtNum(value: number): string {
 
 export function fmtCost(v: number): string {
   if (v >= 0.01) return v.toFixed(2)
-  if (v > 0) return v.toFixed(4)
-  return '0.00'
+  if (v <= 0) return '0.00'
+  const small = v.toFixed(4)
+  return small === '0.0000' ? '<0.0001' : small
 }
 
 export function fmtUntil(resetsAtMs: number, nowMs: number): string {
@@ -483,8 +484,13 @@ export function buildLines(snap: Snapshot, cfg: Config, viewed?: ViewedAgent): L
     const gib = (bytes: number | null) => (bytes === null ? SHADE.repeat(2) : String(Math.round(bytes / 1024 ** 3)))
     const memory = (used: number | null, total: number | null) =>
       seg(`${gib(used)}/${gib(total)}G`, used === null || !total ? c.icons : ctxColor((used / total) * 100))
-    const gpu = [icon(SYM_GPU), sp, percent(hw.gpu), ...(local.unified ? [] : [sp, memory(hw.vramUsed, hw.vramTotal)])]
-    const readings = [gpu, [icon(SYM_CPU), sp, percent(hw.cpu)], [icon(SYM_MEM), sp, memory(hw.memUsed, hw.memTotal)]]
+    const heatColor = (value: number) => (value >= 80 ? c.high : value >= 60 ? c.warn : c.icons)
+    const degrees = (value: number | null, isThrottled: boolean) =>
+      seg(`${value ?? SHADE.repeat(2)}°`, isThrottled ? c.bad : value === null ? c.icons : heatColor(value))
+    const vram = local.unified ? [] : [sp, memory(hw.vramUsed, hw.vramTotal)]
+    const gpu = [icon(SYM_GPU), sp, percent(hw.gpu), sp, degrees(hw.gpuTemp, hw.gpuThrottled), ...vram]
+    const cpu = [icon(SYM_CPU), sp, percent(hw.cpu), sp, degrees(hw.cpuTemp, hw.cpuThrottled)]
+    const readings = [gpu, cpu, [icon(SYM_MEM), sp, memory(hw.memUsed, hw.memTotal)]]
     const stats = joinWith(readings, icon(' · '))
     line1.push(withMenu(local.device ? [seg(local.device, c.model), sp, ...stats] : stats, 'usage'))
   }

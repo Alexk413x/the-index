@@ -25,6 +25,23 @@ export async function readJson($: EngineInterface, path: string): Promise<unknow
   }
 }
 
+export type SavedFile = { state: 'missing' } | { state: 'unreadable' } | { state: 'ok'; value: unknown }
+
+// A file that exists but cannot be read or parsed is unreadable, not missing: a caller must not write over it.
+// A blank file holds nothing to protect, so it counts as missing.
+export async function readSaved($: EngineInterface, path: string): Promise<SavedFile> {
+  let text: string
+  try {
+    text = await $.fs.read(path)
+  } catch {
+    const exists = await $.fs.stat(path).then(() => true, () => false)
+    return exists ? { state: 'unreadable' } : { state: 'missing' }
+  }
+  if (!text.trim()) return { state: 'missing' }
+  const value = parseJson(text)
+  return value === undefined ? { state: 'unreadable' } : { state: 'ok', value }
+}
+
 export async function listNames($: EngineInterface, dir: string): Promise<string[]> {
   try {
     return (await $.fs.list(dir)).map(entry => entry.name)

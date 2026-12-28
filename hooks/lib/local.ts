@@ -61,7 +61,18 @@ export function sessionCostOf(totals: IndexTotals, engineUsd: number | null | un
   return totals.localRiseUsd ? Math.max(0, engineUsd - totals.localRiseUsd) : engineUsd
 }
 
-export const NO_HARDWARE: IndexHardware = { gpu: null, cpu: null, memUsed: null, memTotal: null, vramUsed: null, vramTotal: null }
+export const NO_HARDWARE: IndexHardware = {
+  gpu: null,
+  cpu: null,
+  memUsed: null,
+  memTotal: null,
+  vramUsed: null,
+  vramTotal: null,
+  gpuTemp: null,
+  cpuTemp: null,
+  gpuThrottled: false,
+  cpuThrottled: false,
+}
 
 const clampPercent = (value: number): number => Math.min(100, Math.max(0, value))
 
@@ -158,6 +169,115 @@ export function parseWindows(text: string): Pick<IndexHardware, 'cpu' | 'memUsed
     cpu: cpu === null ? null : clampPercent(cpu),
     memUsed: total === null || free === null ? null : (total - free) * 1024,
     memTotal: total === null ? null : total * 1024,
+  }
+}
+
+// macOS has no public temperature API, so this reads the SMC: Tp, Te and Ts keys are CPU, Tg keys are GPU, as in
+// macmon. Arguments are the keys found by an earlier run; with none it scans every key.
+export const MAC_SENSOR_SCRIPT = `
+ObjC.import('Foundation')
+ObjC.bindFunction('IOServiceMatching', ['id', ['char *']])
+ObjC.bindFunction('IOServiceGetMatchingService', ['unsigned int', ['unsigned int', 'id']])
+ObjC.bindFunction('task_self_trap', ['unsigned int', []])
+ObjC.bindFunction('IOServiceOpen', ['int', ['unsigned int', 'unsigned int', 'unsigned int', 'void *']])
+ObjC.bindFunction('IOConnectCallStructMethod', ['int', ['unsigned int', 'unsigned int', 'void *', 'unsigned long', 'void *', 'void *']])
+const B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+function bytes(data) {
+  const s = ObjC.unwrap(data.base64EncodedStringWithOptions(0)).replace(/=+$/, '')
+  const out = []
+  let acc = 0, bits = 0
+  for (const ch of s) {
+    acc = ((acc << 6) | B.indexOf(ch)) & 0xffffff
+    bits += 6
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255) }
+  }
+  return out
+}
+function buffer(a) {
+  let s = ''
+  for (let i = 0; i < a.length; i += 3) {
+    const n = (a[i] << 16) | ((a[i + 1] || 0) << 8) | (a[i + 2] || 0)
+    s += B[n >> 18] + B[(n >> 12) & 63] + (i + 1 < a.length ? B[(n >> 6) & 63] : '=') + (i + 2 < a.length ? B[n & 63] : '=')
+  }
+  return $.NSMutableData.alloc.initWithBase64EncodedStringOptions($(s), 0)
+}
+const le = (b, at) => b[at] + b[at + 1] * 256 + b[at + 2] * 65536 + b[at + 3] * 16777216
+const code = s => ((s.charCodeAt(0) << 24) | (s.charCodeAt(1) << 16) | (s.charCodeAt(2) << 8) | s.charCodeAt(3)) >>> 0
+const text = v => String.fromCharCode(v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255)
+function run(argv) {
+  const link = $.NSMutableData.dataWithLength(4)
+  const service = $.IOServiceGetMatchingService(0, $.IOServiceMatching('AppleSMC'))
+  if ($.IOServiceOpen(service, $.task_self_trap(), 0, link.mutableBytes) !== 0) return ''
+  const conn = le(bytes(link), 0)
+  function call(key, command, size, index) {
+    const request = new Array(80).fill(0)
+    const put = (at, v) => { for (let i = 0; i < 4; i++) request[at + i] = (v >>> (8 * i)) & 255 }
+    put(0, key)
+    put(28, size)
+    request[42] = command
+    put(44, index)
+    const input = buffer(request)
+    const output = $.NSMutableData.dataWithLength(80)
+    const length = buffer([80, 0, 0, 0, 0, 0, 0, 0])
+    const status = $.IOConnectCallStructMethod(conn, 2, input.mutableBytes, 80, output.mutableBytes, length.mutableBytes)
+    const reply = bytes(output)
+    return status === 0 && reply[40] === 0 ? reply : null
+  }
+  function scan() {
+    const count = call(code('#KEY'), 5, 4, 0)
+    const total = count ? count[48] * 16777216 + count[49] * 65536 + count[50] * 256 + count[51] : 0
+    const found = []
+    for (let i = 0; i < total; i++) {
+      const reply = call(0, 8, 0, i)
+      if (!reply) continue
+      const key = le(reply, 0), name = text(key)
+      if (!/^T[peg]|^Ts.[^P]$/.test(name)) continue
+      const info = call(key, 9, 0, 0)
+      if (info && text(le(info, 32)) === 'flt ') found.push(name)
+    }
+    return found
+  }
+  const keys = argv.length ? argv : scan()
+  const values = { cpu: [], gpu: [] }
+  for (const name of keys) {
+    const reply = call(code(name), 5, 4, 0)
+    if (!reply) continue
+    const u = le(reply, 48), exponent = (u >>> 23) & 255
+    const value = exponent ? (u >>> 31 ? -1 : 1) * Math.pow(2, exponent - 127) * (1 + (u & 0x7fffff) / 8388608) : 0
+    if (value > 10 && value < 130) values[name.startsWith('Tg') ? 'gpu' : 'cpu'].push(value)
+  }
+  const mean = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null)
+  return JSON.stringify({ keys, cpu: mean(values.cpu), gpu: mean(values.gpu) })
+}
+`
+
+export type MacSensors = { keys: readonly string[] | null; cpuTemp: number | null; gpuTemp: number | null }
+
+const degrees = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null)
+
+export function parseMacSensors(text: string): MacSensors {
+  const data = parseJson(text.trim())
+  if (!isRecord(data)) return { keys: null, cpuTemp: null, gpuTemp: null }
+  const keys = Array.isArray(data['keys']) ? data['keys'].filter((key): key is string => typeof key === 'string') : null
+  return { keys, cpuTemp: degrees(data['cpu']), gpuTemp: degrees(data['gpu']) }
+}
+
+// notify(3) levels: 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping.
+const HEAVY_PRESSURE = 2
+
+export function isThermalPressureHigh(text: string): boolean {
+  return (firstNumber(text, /thermalpressurelevel\s+(\d+)/) ?? 0) >= HEAVY_PRESSURE
+}
+
+export function parseNvidiaThermal(text: string): Pick<IndexHardware, 'gpuTemp' | 'gpuThrottled'> {
+  const rows = text
+    .split('\n')
+    .map(line => line.split(',').map(cell => cell.trim()))
+    .filter(cells => cells.length === 3)
+  const temps = rows.flatMap(([temp = '']) => (/^\d+(\.\d+)?$/.test(temp) ? [Number(temp)] : []))
+  return {
+    gpuTemp: temps.length ? Math.round(Math.max(...temps)) : null,
+    gpuThrottled: rows.some(cells => cells.slice(1).includes('Active')),
   }
 }
 

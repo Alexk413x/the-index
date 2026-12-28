@@ -53,6 +53,10 @@ export type IndexHardware = {
   memTotal: number | null
   vramUsed: number | null
   vramTotal: number | null
+  gpuTemp: number | null
+  cpuTemp: number | null
+  gpuThrottled: boolean
+  cpuThrottled: boolean
 }
 
 export type IndexLocal = { host: string; device: string; unified: boolean; hardware: IndexHardware | null }
