@@ -376,6 +376,7 @@ declare module 'claude-code' {
       promptCounts: Readonly<Record<string, number>>
       detailOpen: boolean
       detailTab: IndexDetailTab
+      contextPage: number
       detailCollapsed: readonly string[]
       baseCommits: readonly IndexCommit[]
       branchCommits: readonly IndexCommit[]

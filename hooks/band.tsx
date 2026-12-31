@@ -3,7 +3,7 @@ import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
 import type { IndexAgentStep, IndexPanel } from '../types'
 import { EMPTY_TOTALS, MAIN, buildLines, cacheLeftMs, gitLinks, tint, type Config, type Seg, type ViewedAgent } from './lib/format'
-import { PANELS, ROW_GAP, currentChoices, knownModels, mainStep, panelLines, rowOrder } from './lib/panels'
+import { PANELS, ROW_GAP, currentChoices, knownModels, mainStep, ROW_PROPS_MAX, panelLines, rowOrder, rowsThatFit } from './lib/panels'
 import { deviceTotal } from './lib/git'
 import { isLocalModel, sessionCostOf } from './lib/local'
 import { agentColorKey } from './lib/agents'
@@ -45,6 +45,13 @@ const PIN_ON = '■'
 const PIN_OFF = '□'
 const PIN_SPACE = ' '
 const CARD_PANELS: readonly IndexPanel[] = ['calls', 'callLines', 'totals', 'totalLines']
+
+type OpenRow = {
+  panel: IndexPanel
+  rows: ReturnType<typeof panelLines>
+  rowProps: { lines: ReturnType<typeof panelLines>; gap: number; target: string }
+  size: number
+}
 
 // A draw that throws leaves the engine's own drawing in place of the band, so a failed read costs one draw.
 export async function renderBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: Config): Promise<RenderElement | null> {
@@ -184,10 +191,10 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
   }
   const isPinned = (panel: IndexPanel) => pinnedList.includes(panel)
 
-  const panelBlock = (panel: IndexPanel) => {
-    const rows = panelLines(panel, view)
-    if (rows.length === 0) return null
+  const panelBlock = ({ panel, rows, rowProps, size }: OpenRow, fits: boolean) => {
     const isPinnedRow = isPinned(panel)
+    const hidden = size > ROW_PROPS_MAX ? `${panel} row is too large to draw` : `${panel} row is hidden: close another row to see it`
+    if (!fits) $.ui.log(`the-index: ${hidden}`, { to: 'debug' })
     return (
       <Box key={`${panel}-block`} flexDirection="row" gap={1}>
         <Box flexDirection="column">
@@ -200,19 +207,24 @@ async function drawBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, cfg: 
             <Text key={`${panel}-pin-space${i}`}>{PIN_SPACE}</Text>
           ))}
         </Box>
-        <Client
-          key={`${panel}-row`}
-          module="./clients/row.tsx"
-          props={{ lines: rows, gap: ROW_GAP, target }}
-        />
+        {fits ? (
+          <Client key={`${panel}-row`} module="./clients/row.tsx" props={rowProps} />
+        ) : (
+          <Text color={look.colors.warn}>{hidden}</Text>
+        )}
       </Box>
     )
   }
 
   const shown = PANELS.filter(p => lines.flat(2).some(s => s.menu === p))
-  const panelArea = rowOrder(slotOrder, pinnedList, hovering?.panel ?? null, shown)
-    .map(panelBlock)
-    .filter(block => block !== null)
+  const open: OpenRow[] = rowOrder(slotOrder, pinnedList, hovering?.panel ?? null, shown).flatMap(panel => {
+    const rows = panelLines(panel, view)
+    if (rows.length === 0) return []
+    const rowProps = { lines: rows, gap: ROW_GAP, target }
+    return [{ panel, rows, rowProps, size: JSON.stringify(rowProps).length }]
+  })
+  const fitting = rowsThatFit(open, hovering?.panel ?? null)
+  const panelArea = open.map(row => panelBlock(row, fitting.has(row.panel)))
   const rule = (key: string) => (
     <Box key={key} width="100%" overflow="hidden">
       <Text color={look.colors.rules} wrap="truncate">

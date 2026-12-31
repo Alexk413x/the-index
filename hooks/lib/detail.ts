@@ -21,6 +21,7 @@ export type DetailRow = {
   max?: string
   style?: 'heading' | 'code' | 'text'
   goto?: IndexDetailTab
+  page?: number
   open?: string
   bold?: boolean
   count?: number
@@ -44,6 +45,7 @@ export type DetailView = {
   session: string
   width?: number
   contextLog?: readonly IndexContextPoint[]
+  contextPage?: number
   prompts?: number
   account?: IndexAccountUsage | null
   logs?: readonly IndexUsageLogMonth[]
@@ -129,6 +131,29 @@ function compactionRows(log: readonly IndexContextPoint[]): DetailRow[] {
   return [head(`Compactions (${found.length})`, '', ['Compaction', 'Context', 'Tokens'], found.length === 0 ? 0 : null), ...lines.map(l => ({ ...note(`   ${l}`), style: 'text' as const }))]
 }
 
+const READINGS_PER_PAGE = 30
+
+// The band charts only the latest readings; the whole log is read here, a page at a time, page 0 the newest.
+function readingRows(log: readonly IndexContextPoint[], page: number): DetailRow[] {
+  if (log.length === 0) return []
+  const last = Math.ceil(log.length / READINGS_PER_PAGE) - 1
+  const at = Math.min(last, Math.max(0, page))
+  const end = log.length - at * READINGS_PER_PAGE
+  const start = Math.max(0, end - READINGS_PER_PAGE)
+  const text = (label: string): DetailRow => ({ ...note(`   ${label}`), style: 'text' })
+  const turnPage = (label: string, to: number): DetailRow => ({ ...note(label), page: to })
+  return [
+    head(`Context Readings (${log.length})`, '', ['Time', 'Context', 'Tokens'], null),
+    text(`Readings ${start + 1} to ${end} of ${log.length}`),
+    ...log
+      .slice(start, end)
+      .reverse()
+      .map(p => text(`${fmtStamp(p.at, true)}  ${contextAt(p)}${p.compaction ? `  after ${p.compaction} compaction` : ''}`)),
+    ...(at < last ? [turnPage('‹ Older readings', at + 1)] : []),
+    ...(at > 0 ? [turnPage('Newer readings ›', at - 1)] : []),
+  ]
+}
+
 function callsLabel(count: number): string {
   return `${count} ${count === 1 ? 'call' : 'calls'}`
 }
@@ -137,7 +162,7 @@ function byTokens<T extends { tokens: number }>(list: readonly T[]): T[] {
   return [...list].sort((a, b) => b.tokens - a.tokens)
 }
 
-function contextRows(detail: IndexContextDetail | null, width: number, contextLog: readonly IndexContextPoint[], turns: readonly IndexTurnRecord[], prompts: number): DetailRow[] {
+function contextRows(detail: IndexContextDetail | null, width: number, contextLog: readonly IndexContextPoint[], turns: readonly IndexTurnRecord[], prompts: number, page: number): DetailRow[] {
   if (!detail) return [note('The context breakdown has not been read yet.')]
   const { window } = detail
   const rows: DetailRow[] = [
@@ -223,7 +248,7 @@ function contextRows(detail: IndexContextDetail | null, width: number, contextLo
     for (const a of byTokens(detail.agents)) block.push(item(a.type, fmtNum(a.tokens), share(a.tokens, window)))
     blocks.push({ tokens: sum(detail.agents, a => a.tokens), rows: block })
   }
-  rows.push(...byTokens(blocks).flatMap(b => b.rows), ...compactionRows(contextLog))
+  rows.push(...byTokens(blocks).flatMap(b => b.rows), ...compactionRows(contextLog), ...readingRows(contextLog, page))
   return rows
 }
 
@@ -471,7 +496,7 @@ export function detailRows(tab: IndexDetailTab, view: DetailView): DetailRow[] {
   if (tab === 'usage') {
     return [...usageTotals(view.usage), ...accountRows(view.account ?? null, view.now ?? 0), ...logRows(view.logs ?? [])]
   }
-  return contextRows(view.contextDetail, view.width ?? 72, view.contextLog ?? [], turnsOf(view.turnHistory, view.callLog, view.session).mine, view.prompts ?? 0)
+  return contextRows(view.contextDetail, view.width ?? 72, view.contextLog ?? [], turnsOf(view.turnHistory, view.callLog, view.session).mine, view.prompts ?? 0, view.contextPage ?? 0)
 }
 
 export const DETAIL_BAR = 8

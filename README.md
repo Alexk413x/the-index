@@ -52,13 +52,15 @@ claude plugin install the-index@alexk413x
   worktree with its branch
   diff and its diff against the base branch. Click a folder name to open it, or a pushed
   branch to view it on GitHub.
-- **Charts on hover.** Hover a section for a chart: context over time, daily usage,
-  turn and session scorecards, and commit history with uncommitted changes. Click to
-  pin it.
+- **Charts on hover.** Hover a section for a chart: context over the last 30 readings,
+  daily usage, turn and session scorecards, and commit history with uncommitted
+  changes. Click to pin it. When open rows are too large to draw together, the hovered
+  row takes priority.
 - **Detail pane.** Click ▤ at the end of line 1 to dock a pane beside the transcript, with
   the Context, Usage and Prompts tabs. Context lists each compaction with its before and
   after size, then the system prompt, MCP instructions, memory files, MCP tools by
   server, skills and agents behind the window, largest first, each section summed.
+  It also lists the last 500 context readings, 30 to a page.
   Click the Prompts row to open the Prompts tab, which lists each day, then the model
   and effort its turns ran at, then each turn by time and its API calls. Usage shows the totals for the last 7 days, the last 30 days and all time, your
   account's limits, model shares and use by surface, then each month. A month opens to its

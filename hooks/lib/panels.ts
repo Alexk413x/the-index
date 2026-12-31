@@ -188,7 +188,28 @@ export function worktreePaths(view: Pick<PanelView, 'worktrees' | 'deviceRepos'>
   ]
 }
 
+// The row client takes a column's label from any one of its items, so one copy is enough.
+function labelOnce(rows: RowItem[][]): RowItem[][] {
+  const labelled = new Set<string>()
+  return rows.map(row =>
+    row.map(item => {
+      const key = item.pick ?? item.hoverId
+      if (!item.hoverId || !key || !item.detail) return item
+      if (!labelled.has(key)) {
+        labelled.add(key)
+        return item
+      }
+      const { detail: _, ...bare } = item
+      return bare
+    }),
+  )
+}
+
 export function panelLines(panel: IndexPanel, view: PanelView): RowItem[][] {
+  return labelOnce(buildRows(panel, view))
+}
+
+function buildRows(panel: IndexPanel, view: PanelView): RowItem[][] {
   const kit = rowKit(view)
   if (panel === 'worktrees') return worktreeLines(view, kit)
   if (panel === 'base' || panel === 'branch') return gitLines(panel, view, kit)
@@ -206,4 +227,18 @@ export function rowOrder(
   shown: readonly IndexPanel[],
 ): IndexPanel[] {
   return slots.filter(p => shown.includes(p) && (pinned.includes(p) || p === hovered))
+}
+
+// The engine's size limit covers the whole band, so this leaves room for the lines and chips.
+export const ROW_PROPS_MAX = 85_000
+
+export function rowsThatFit(rows: readonly { panel: IndexPanel; size: number }[], first: IndexPanel | null): Set<IndexPanel> {
+  const fit = new Set<IndexPanel>()
+  let used = 0
+  for (const row of [...rows].sort((a, b) => Number(b.panel === first) - Number(a.panel === first))) {
+    if (used + row.size > ROW_PROPS_MAX) continue
+    used += row.size
+    fit.add(row.panel)
+  }
+  return fit
 }

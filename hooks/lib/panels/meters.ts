@@ -10,6 +10,8 @@ const CONTEXT_CATEGORIES = ['System prompt', 'System tools', 'MCP tools', 'Custo
 const CARD_LABEL = 18
 const CARD_COLUMN = 14
 const CONTEXT_STEP = 4
+// The most readings the chart shows without averaging, which also keeps the row's props small.
+const CONTEXT_SHOWN = (MIDDLE_WIDTH * 2) / CONTEXT_STEP
 const LIMIT_LABEL = 8
 const LIMIT_BAR = Math.max(1, Math.floor(MIDDLE_WIDTH / USAGE_DAYS)) * USAGE_DAYS - LIMIT_LABEL - ROW_GAP
 const LIMIT_FULL = '━'
@@ -28,38 +30,30 @@ function contextLines(view: PanelView, kit: Kit): RowItem[][] {
   const names = [...CONTEXT_CATEGORIES, ...Object.keys(latest ?? {}).filter(n => !(CONTEXT_CATEGORIES as readonly string[]).includes(n))]
   const colorOf = (name: string) => CONTEXT_COLORS[names.indexOf(name) % CONTEXT_COLORS.length] ?? cfg.colors.icons
   const selected = view.contextSeries !== null && names.includes(view.contextSeries) ? view.contextSeries : null
-  const points = selected === null ? log : log.filter(p => p.parts)
+  const readings = selected === null ? log : log.filter(p => p.parts)
+  const points = readings.slice(-CONTEXT_SHOWN)
+  const isTrimmed = readings.length > points.length
   const share = (tokens: number) => fmtPercent(windowSize > 0 ? (tokens / windowSize) * 100 : 0)
-  const mean = (list: readonly number[]) => list.reduce((sum, v) => sum + v, 0) / list.length
   const compactions = log.filter(p => p.compaction).length
   const thresholdPct = limit?.threshold ? Math.min(100, (limit.threshold / limit.window) * 100) : null
-  const first = log[0]
+  const first = points[0]
   const last = log[log.length - 1]
-  const start = first ? Math.min(view.startedAt ?? first.at, first.at) : 0
+  const start = first ? (isTrimmed ? first.at : Math.min(view.startedAt ?? first.at, first.at)) : 0
   const end = last?.at ?? start
 
   const dotColumns = MIDDLE_WIDTH * 2
   const buckets = bucketReadings(points.map(p => p.compaction !== undefined), dotColumns, CONTEXT_STEP)
-  const grouped = buckets.map(b => {
-    const members = b.indexes.flatMap(i => (points[i] ? [points[i]] : []))
-    const tokens = members.flatMap(m => (m.tokens === null ? [] : [m.tokens]))
-    const parts: Record<string, number> = {}
-    for (const name of names) {
-      const seen = members.flatMap(m => (m.parts?.[name] === undefined ? [] : [m.parts[name]]))
-      if (seen.length) parts[name] = mean(seen)
-    }
-    return {
-      column: b.column,
-      count: members.length,
-      at: members[members.length - 1]?.at ?? start,
-      percent: mean(members.map(m => m.percent)),
-      tokens: tokens.length ? mean(tokens) : null,
-      parts,
-    }
+  const grouped = buckets.flatMap(b => {
+    const point = points[b.indexes.at(-1) ?? -1]
+    return point ? [{ column: b.column, at: point.at, percent: point.percent, tokens: point.tokens, parts: point.parts }] : []
   })
-  const values = grouped.map(g => (selected === null ? g.percent : windowSize > 0 ? ((g.parts[selected] ?? 0) / windowSize) * 100 : 0))
+  const values = grouped.map(g => (selected === null ? g.percent : windowSize > 0 ? ((g.parts?.[selected] ?? 0) / windowSize) * 100 : 0))
 
-  const tags = grouped.map((g, i) => ({ id: `context-${i}`, detail: `${fmtClock(g.at)}${g.count > 1 ? ` (avg of ${g.count})` : ''}` }))
+  const tags = grouped.map((g, i) => ({ id: `context-${i}`, detail: fmtClock(g.at) }))
+
+  const chartHeight = CHART_HEIGHT + 3
+  const columns = grouped.map(g => g.column)
+  const chart = lineChart([{ values, color: selected === null ? tokensColor : colorOf(selected), max: 100 }], MIDDLE_WIDTH, chartHeight, cfg.colors.icons, tags, columns)
 
   type Side = { text: string; color: string; pick?: string }
   const sideFor = (percent: number, tokens: number | null, parts: Readonly<Record<string, number>> | undefined): { rows: Side[]; baseline: string } => {
@@ -99,7 +93,7 @@ function contextLines(view: PanelView, kit: Kit): RowItem[][] {
   }
   const entries: RowItem[] = current.rows.map((side, slot) => swapping(side, s => s.rows[slot]))
   const baselineItem: RowItem[] = current.baseline ? [swapping({ text: current.baseline, color: cfg.colors.icons }, s => ({ text: s.baseline, color: cfg.colors.icons }))] : []
-  const hint = 'hover a column for its time and values'
+  const hint = isTrimmed ? `last ${points.length} of ${readings.length} readings · hover a column for values` : 'hover a column for its time and values'
 
   const header: RowItem[] = [
     note(limit ? `100% · ${fmtNum(limit.window)} window` : '100%'),
@@ -128,11 +122,9 @@ function contextLines(view: PanelView, kit: Kit): RowItem[][] {
   }
   const bottom = note(axis.join(''))
 
-  const chartHeight = CHART_HEIGHT + 3
-  const columns = grouped.map(g => g.column)
   const body: RowItem[][] = [
     padTo(header, MIDDLE_WIDTH),
-    ...lineChart([{ values, color: selected === null ? tokensColor : colorOf(selected), max: 100 }], MIDDLE_WIDTH, chartHeight, cfg.colors.icons, tags, columns),
+    ...chart,
     [bottom],
   ]
   return [

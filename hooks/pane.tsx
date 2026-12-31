@@ -41,16 +41,18 @@ const contextDetail = atom({ plugin: 'the-index', key: 'contextDetail' } as cons
 const promptCounts = atom({ plugin: 'the-index', key: 'promptCounts' } as const, {})
 const detailOpen = atom({ plugin: 'the-index', key: 'detailOpen' } as const, false)
 const detailTab = atom({ plugin: 'the-index', key: 'detailTab' } as const, 'context')
+const contextPage = atom({ plugin: 'the-index', key: 'contextPage' } as const, 0)
 const accountUsage = atom({ plugin: 'the-index', key: 'accountUsage' } as const, null)
 const usageLogs = atom({ plugin: 'the-index', key: 'usageLogs' } as const, [])
 const sessionLog = atom({ plugin: 'the-index', key: 'sessionLog' } as const, null)
-const detailCollapsed = atom({ plugin: 'the-index', key: 'detailCollapsed' } as const, ['MCP Server Instructions', 'System Prompt', 'System Tools', 'Compactions', 'Memory Files', 'MCP Tools', 'Skills', 'Agents'])
+const detailCollapsed = atom({ plugin: 'the-index', key: 'detailCollapsed' } as const, ['MCP Server Instructions', 'System Prompt', 'System Tools', 'Compactions', 'Context Readings', 'Memory Files', 'MCP Tools', 'Skills', 'Agents'])
 const turnHistory = atom({ plugin: 'the-index', key: 'turnHistory' } as const, [])
 
 const HEAD_ELEMENT = 'detail-head-'
 const GOTO_ELEMENT = 'detail-goto-'
 const TAB_ELEMENT = 'detail-tab-'
 const LOG_ELEMENT = 'detail-log-'
+const PAGE_ELEMENT = 'detail-page-'
 const PROMPT_COUNT_SESSIONS = 20
 
 let paneOffset = 0
@@ -100,6 +102,7 @@ export async function toggleDetail($: EngineInterface): Promise<void> {
     await detailClosed($)
     return
   }
+  await update($, contextPage, () => 0)
   await update($, detailOpen, () => true)
   void refreshContextDetail($)
   void syncLedger($).catch(() => undefined)
@@ -144,6 +147,12 @@ export async function onPaneMessage($: EngineInterface, e: UiMessageArgument): P
     await holdWindow($, offset, e.element)
     return {}
   }
+  if (e.element.startsWith(PAGE_ELEMENT)) {
+    const page = Number(e.element.slice(PAGE_ELEMENT.length))
+    await update($, contextPage, () => page)
+    await $.ui.scroll({ in: DETAIL_PANE, to: { key: `${HEAD_ELEMENT}Context Readings` }, block: 'start' }).catch(() => undefined)
+    return {}
+  }
   if (e.element.startsWith(LOG_ELEMENT)) {
     const target = e.element.slice(LOG_ELEMENT.length)
     await openSessionLog($, target).catch(() => undefined)
@@ -172,7 +181,7 @@ export async function renderDetail($: EngineInterface, e: RenderInput<'Pane'>, c
   if (!Client) return null
   paneOffset = e.props.scroll.offset
   const { Box, Text } = table
-  const [tab, detail, calls, history, summary, session, collapsed, contexts, prompted, account, logs, opened, now] = await Promise.all([
+  const [tab, detail, calls, history, summary, session, collapsed, contexts, prompted, account, logs, opened, now, page] = await Promise.all([
     read($, detailTab),
     read($, contextDetail),
     read($, callLog),
@@ -186,8 +195,9 @@ export async function renderDetail($: EngineInterface, e: RenderInput<'Pane'>, c
     read($, usageLogs),
     read($, sessionLog),
     $.clock.now(),
+    read($, contextPage),
   ])
-  const allRows = detailRows(tab, { contextDetail: detail, callLog: calls, turnHistory: history, usage: summary, session, width: e.props.bodyColumns, contextLog: contexts, prompts: prompted[session] ?? 0, account, logs, sessionLog: opened, now })
+  const allRows = detailRows(tab, { contextDetail: detail, callLog: calls, turnHistory: history, usage: summary, session, width: e.props.bodyColumns, contextLog: contexts, contextPage: page, prompts: prompted[session] ?? 0, account, logs, sessionLog: opened, now })
   const rows = visibleRows(allRows, collapsed)
   const width = Math.max(20, e.props.bodyColumns)
   const valueWidth = valueWidthOf(allRows, tab === 'usage' ? LOG_VALUE_WIDTH : 0)
@@ -202,6 +212,15 @@ export async function renderDetail($: EngineInterface, e: RenderInput<'Pane'>, c
             <Text color={cfg.colors.icons}>{` ${'─'.repeat(Math.max(1, inner))} `}</Text>
             {titles ? <Text color={cfg.colors.icons}>{` ${titles} `}</Text> : null}
           </Box>
+        )
+      }
+      if (row.page !== undefined) {
+        return (
+          <Client
+            key={`${PAGE_ELEMENT}${row.page}`}
+            module="./clients/chip.tsx"
+            props={{ text: ` ${row.label} `, color: cfg.colors.model }}
+          />
         )
       }
       if (row.kind === 'note') {
