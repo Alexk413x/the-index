@@ -206,6 +206,7 @@ export function categoryLabel(name: string): string {
 
 export function fmtNum(value: number): string {
   const n = Math.trunc(value)
+  if (n >= 999_950_000) return `${Number((n / 1_000_000_000).toFixed(1))}B`
   if (n >= 999_500) return `${(n / 1_000_000).toFixed(1)}M`
   if (n >= 10_000) return `${Math.round(n / 1000)}k`
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`

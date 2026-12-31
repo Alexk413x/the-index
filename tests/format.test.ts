@@ -100,12 +100,16 @@ describe('formatters match statusline.py', () => {
     expect(fmtCost(0.005)).toBe('0.0050')
     const shown = (text: string) => (text.startsWith('<') ? 0.00005 : Number(text))
     const costs = Array.from({ length: 20_000 }, (_, i) => (i + 1) * 0.0000025)
-    const tokens = Array.from({ length: 4_000 }, (_, i) => 900_000 + i * 250)
-    const scaled = (text: string) => (text.endsWith('M') ? Number(text.slice(0, -1)) * 1_000_000 : text.endsWith('k') ? Number(text.slice(0, -1)) * 1000 : Number(text))
+    const tokens = Array.from({ length: 4_000 }, (_, i) => 900_000 + i * 250).concat(Array.from({ length: 4_000 }, (_, i) => 999_000_000 + i * 500))
+    const scaled = (text: string) => (text.endsWith('B') ? Number(text.slice(0, -1)) * 1_000_000_000 : text.endsWith('M') ? Number(text.slice(0, -1)) * 1_000_000 : text.endsWith('k') ? Number(text.slice(0, -1)) * 1000 : Number(text))
     const costRuns = costs.map(v => shown(fmtCost(v)))
     const tokenRuns = tokens.map(v => scaled(fmtNum(v)))
     expect(costRuns.every((v, i) => i === 0 || v >= (costRuns[i - 1] ?? 0))).toBe(true)
     expect(tokenRuns.every((v, i) => i === 0 || v >= (tokenRuns[i - 1] ?? 0))).toBe(true)
+  })
+
+  test('a billion and up shows B, without a trailing .0', () => {
+    expect([999_949_999, 999_950_000, 1_000_000_000, 1_200_000_000, 25_000_000_000].map(fmtNum)).toEqual(['999.9M', '1B', '1B', '1.2B', '25B'])
   })
 
   test('durations and percents', () => {
