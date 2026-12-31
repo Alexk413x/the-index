@@ -19,6 +19,8 @@ let sessionCost = 0.25
 let sessionId: string | undefined
 let clock: MockClock
 
+let extraCategory = ''
+
 function engine(on: On) {
   seenEfforts.length = 0
   seenModels.length = 0
@@ -27,6 +29,7 @@ function engine(on: On) {
   stepsFail = false
   sessionModel = 'claude-opus-5-5'
   extraSettings = {}
+  extraCategory = ''
   sessionCost = 0.25
   sessionId = undefined
   on('command.run', ($, e) => {
@@ -69,7 +72,10 @@ function engine(on: On) {
                 autoCompactThreshold: 160_000,
                 totalTokens: 24_000,
                 maxTokens: 200_000,
-                categories: [{ name: 'Messages', tokens: 20_000, isDeferred: false, kind: 'used' }],
+                categories: [
+                  { name: 'Messages', tokens: 20_000, isDeferred: false, kind: 'used' },
+                  ...(extraCategory ? [{ name: extraCategory, tokens: 100, isDeferred: false, kind: 'used' }] : []),
+                ],
                 memoryFiles: [{ path: '/work/app/CLAUDE.md', type: 'Project', tokens: 700 }],
                 mcpTools: [],
                 agents: [],
@@ -943,6 +949,20 @@ test('hovering the context shows its fill over time, the compaction threshold an
   expect(texts.some(t => t.startsWith('Compactions'))).toBe(false)
   expect(texts.some(t => t.startsWith('0%  '))).toBe(true)
   expect(lines.flat().some(i => i.hoverId?.startsWith('context-'))).toBe(true)
+  await band.unmount()
+})
+
+test('a row past the engine limit leaves the band drawn and says so in its place', async ($, on) => {
+  engine(on)
+  await startSession($, on)
+  extraCategory = 'x'.repeat(60_000)
+  await $.session.measure({ context: { window: 200_000, percent: 20, tokens: 40_000 }, rateLimits: [] } as never)
+  const band = await $.ui.mount({ plugin: 'the-index', surface: 'terminal', component: 'AbovePrompt', props: props() })
+  await band.post({ hover: true }, { in: 'context-chip' })
+  await clock.advance(310)
+  expect(await band.find({ key: 'context-row' })).toBeUndefined()
+  expect(await bandText(band)).toContain('context row is too large to draw')
+  expect(await band.find({ key: 'context-chip' })).toBeDefined()
   await band.unmount()
 })
 

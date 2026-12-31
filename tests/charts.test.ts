@@ -14,6 +14,7 @@ import {
   TITLE_WIDTH,
   GIT_LINES_HALF,
   panelLines,
+  rowsThatFit,
   type PanelView,
   type RowItem,
 } from '../hooks/lib/panels'
@@ -707,15 +708,24 @@ describe('chart rows', () => {
     expect(lines.at(-1)?.some(item => item.footer)).toBe(true)
   })
 
-  test('once the readings fill the width, columns hold several and hover names how many it averaged', () => {
-    const contextLog = Array.from({ length: 130 }, (_, i) => ({ at: i * 1000, percent: i % 100, tokens: i * 100 }))
-    const lines = panelLines('context', view({ contextLog, contextLimit: { window: 200_000, threshold: null } }))
-    const details = lines.flat().flatMap(item => (item.hoverId?.startsWith('context-') && item.detail ? [item.detail] : []))
-    expect(details.some(d => d.endsWith('(avg of 2)'))).toBe(true)
-    const few = panelLines('context', view({ contextLog: contextLog.slice(0, 10), contextLimit: { window: 200_000, threshold: null } }))
-    const ids = new Set(few.flat().flatMap(item => (item.hoverId?.startsWith('context-') ? [item.hoverId] : [])))
-    expect(ids.size).toBe(10)
-    expect(few.flat().some(item => item.detail?.includes('avg of'))).toBe(false)
+  test('a long context log charts its most recent readings, says so, and stays under the row limit', () => {
+    const parts = { 'System prompt': 6_100, 'System tools': 18_400, 'MCP tools': 41_300, 'Custom agents': 9_200, 'Memory files': 12_700, Skills: 15_800 }
+    const contextLog = Array.from({ length: 500 }, (_, i) => ({
+      at: i * 900_000,
+      percent: i % 100,
+      tokens: 100_000 + i * 1_000,
+      parts: { ...parts, Messages: 100_000 + i * 700 },
+      ...(i % 40 === 39 ? { compaction: 'auto' as const } : {}),
+    }))
+    const lines = panelLines('context', view({ contextLog, contextLimit: { window: 1_000_000, threshold: 967_000 } }))
+    expect(JSON.stringify({ lines, gap: ROW_GAP, target: 'main' }).length).toBeLessThan(65_000)
+    const items = lines.flat()
+    expect(new Set(items.flatMap(item => (item.hoverId ? [item.hoverId] : []))).size).toBe(30)
+    expect(items.filter(item => item.hoverId && item.detail)).toHaveLength(30)
+    expect(items.some(item => item.text === 'last 30 of 500 readings · hover a column for values')).toBe(true)
+    expect(items.some(item => item.text === '💥x12')).toBe(true)
+    const few = panelLines('context', view({ contextLog: contextLog.slice(0, 30), contextLimit: { window: 1_000_000, threshold: null } }))
+    expect(few.flat().some(item => item.text === 'hover a column for its time and values')).toBe(true)
   })
 
   test('readings step in from the right edge, then share columns once they overrun the width', () => {
@@ -738,6 +748,17 @@ describe('chart rows', () => {
     const squeezed = bucketReadings([false, false, true, false].concat(Array.from({ length: 200 }, () => false)), 120, 4)
     expect(squeezed.some(b => b.indexes.includes(2) && b.indexes[0] === 2)).toBe(true)
   })
+})
+
+test('open rows share one size limit, and the hovered row takes its share first', () => {
+  const rows = [
+    { panel: 'context' as const, size: 80_000 },
+    { panel: 'branch' as const, size: 53_000 },
+    { panel: 'usage' as const, size: 5_000 },
+  ]
+  expect([...rowsThatFit(rows, null)]).toEqual(['context', 'usage'])
+  expect([...rowsThatFit(rows, 'branch')]).toEqual(['branch', 'usage'])
+  expect([...rowsThatFit([{ panel: 'context', size: 100_001 }], 'context')]).toEqual([])
 })
 
 test('the usage log lists open months by day and session, newest first, and passed months by day', () => {
