@@ -60,6 +60,7 @@ claude plugin install the-index@alexk413x
   the Context, Usage and Prompts tabs. Context lists each compaction with its before and
   after size, then the system prompt, MCP instructions, memory files, MCP tools by
   server, skills and agents behind the window, largest first, each section summed.
+  It also lists the last 500 context readings, 30 to a page.
   Click the Prompts row to open the Prompts tab, which lists each day, then the model
   and effort its turns ran at, then each turn by time and its API calls. Usage shows the totals for the last 7 days, the last 30 days and all time, your
   account's limits, model shares and use by surface, then each month. A month opens to its

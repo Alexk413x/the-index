@@ -690,3 +690,29 @@ test('the Prompts tab lists an opened session by turn, with a way back to this s
     [true, ['Agents', 'main']],
   ])
 })
+
+test('the context readings list one page at a time, newest first, with rows to move between pages', () => {
+  const contextLog = Array.from({ length: 70 }, (_, i) => ({
+    at: Date.UTC(2026, 11, 30, 12, i),
+    percent: i,
+    tokens: i * 1000,
+    ...(i === 69 ? { compaction: 'auto' as const } : {}),
+  }))
+  const readings = (contextPage: number) => {
+    const rows = detailRows('context', view({ contextLog, contextPage }))
+    return rows.slice(rows.findIndex(r => r.label === 'Context Readings (70)') + 1)
+  }
+  const newest = readings(0)
+  expect(newest[0]?.label.trim()).toBe('Readings 41 to 70 of 70')
+  expect(newest).toHaveLength(32)
+  expect(newest[1]?.label).toContain('69% · 69k')
+  expect(newest[1]?.label).toContain('after auto compaction')
+  expect(newest[30]?.label).toContain('40% · 40k')
+  expect(newest[31]).toMatchObject({ label: '‹ Older readings', page: 1 })
+  const middle = readings(1)
+  expect(middle.filter(r => r.page !== undefined).map(r => [r.label, r.page])).toEqual([['‹ Older readings', 2], ['Newer readings ›', 0]])
+  const oldest = readings(9)
+  expect(oldest[0]?.label.trim()).toBe('Readings 1 to 10 of 70')
+  expect(oldest.filter(r => r.page !== undefined).map(r => r.page)).toEqual([1])
+  expect(visibleRows(detailRows('context', view({ contextLog })), ['Context Readings']).some(r => r.page !== undefined)).toBe(false)
+})

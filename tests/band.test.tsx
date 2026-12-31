@@ -1251,3 +1251,29 @@ test('the detail button in the Context title column opens a pane whose tabs list
   await pane.unmount()
   await band.unmount()
 })
+
+test('the pane pages through every context reading', async ($, on) => {
+  engine(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await startSession($, on)
+  for (let n = 1; n <= 40; n += 1) {
+    await $.session.measure({ context: { window: 200_000, percent: n, tokens: n * 2000 }, rateLimits: [] } as never)
+  }
+  const pane = await $.ui.mount({
+    plugin: 'the-index',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'the-index-detail',
+    props: { title: 'Details', isFocused: false, bodyColumns: 72, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+  })
+  await pane.post({ press: true }, { in: 'detail-tab-context' })
+  await pane.post({ press: true }, { in: 'detail-head-Context Readings' })
+  expect(await bandText(pane)).not.toContain('Newer readings')
+  await pane.post({ press: true }, { in: 'detail-page-1' })
+  const older = await bandText(pane)
+  expect(older).toContain('Readings 1 to ')
+  expect(older).toContain('Newer readings')
+  await pane.post({ press: true }, { in: 'detail-page-0' })
+  expect(await bandText(pane)).toContain('Older readings')
+  await pane.unmount()
+})
